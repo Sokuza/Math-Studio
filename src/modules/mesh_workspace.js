@@ -5,7 +5,8 @@ import { derivativeStencils, sampleSurfaceProperty } from './property_shading.js
 const ids = [
   'mesh-canvas', 'mesh-capture', 'mesh-frame', 'mesh-source', 'mesh-selection',
   'mesh-properties', 'mesh-position', 'mesh-curvature', 'mesh-marking', 'mesh-material',
-  'mesh-mark-color', 'mesh-mark', 'mesh-unmark', 'mesh-base-color', 'mesh-roughness'
+  'mesh-mark-color', 'mesh-mark', 'mesh-unmark', 'mesh-base-color', 'mesh-roughness',
+  'mesh-attribute-select', 'mesh-attribute', 'mesh-attribute-min', 'mesh-attribute-max', 'mesh-attribute-status'
 ];
 
 export class MeshWorkspace {
@@ -15,7 +16,7 @@ export class MeshWorkspace {
     this.ui = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
     this.canvas = this.ui['mesh-canvas'];
     this.mode = 'vertex';
-    this.selected = null;
+    this.selection = new Set();
     this.modes = [...document.querySelectorAll('[data-mesh-mode]')];
     this.fields = [...this.ui['mesh-position'].querySelectorAll('input')];
     this.modes.forEach(button => button.addEventListener('click', () => {
@@ -25,7 +26,7 @@ export class MeshWorkspace {
         option.classList.toggle('active', option === button);
         option.setAttribute('aria-pressed', String(option === button));
       }
-      this.select(null);
+      this.select([]);
     }));
     this.ui['mesh-capture'].addEventListener('click', () => {
       if (this.data && !this.confirmReplace) {
@@ -44,7 +45,11 @@ export class MeshWorkspace {
       this.data.positions.splice(this.selected * 3, 3, point[0], point[2], point[1]);
       this.confirmReplace = false;
       this.updateMesh();
-      this.select(this.selected);
+      this.select([...this.selection]);
+    });
+    this.ui['mesh-attribute-select'].addEventListener('submit', event => {
+      event.preventDefault();
+      this.selectByAttribute();
     });
     this.ui['mesh-mark'].addEventListener('click', () => this.mark(this.ui['mesh-mark-color'].value));
     this.ui['mesh-unmark'].addEventListener('click', () => this.mark(null));
@@ -76,22 +81,69 @@ export class MeshWorkspace {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.01, 10000);
     this.camera.position.set(8, 7, 10);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
     this.controls.addEventListener('change', () => this.refresh());
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
     });
     this.wireMaterial = new THREE.LineBasicMaterial({ color: 0x334157, transparent: true, opacity: 0.6 });
     this.ray = new THREE.Raycaster();
+    this.bindSelection();
+  }
+
+  bindSelection() {
     const target = this.renderer.domElement;
-    let down;
+    target.style.cursor = 'crosshair';
+    const box = document.createElement('div');
+    box.className = 'mesh-selection-box';
+    box.hidden = true;
+    this.canvas.append(box);
+    let drag;
+    const point = event => {
+      const bounds = this.canvas.getBoundingClientRect();
+      return [event.clientX - bounds.left - this.canvas.clientLeft,
+        event.clientY - bounds.top - this.canvas.clientTop];
+    };
+    const bounds = (a, b) => ({
+      left: Math.min(a[0], b[0]), right: Math.max(a[0], b[0]),
+      top: Math.min(a[1], b[1]), bottom: Math.max(a[1], b[1])
+    });
     target.addEventListener('pointerdown', event => {
-      down = event.button === 0 ? [event.clientX, event.clientY] : null;
+      if (!this.mesh || event.button !== 0 || event.pointerType === 'touch' || drag) return;
+      // Own the primary mouse gesture without passing it to OrbitControls.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      drag = { pointerId: event.pointerId, start: point(event), additive: event.shiftKey };
+      target.setPointerCapture(event.pointerId);
+    }, true);
+    target.addEventListener('pointermove', event => {
+      if (event.pointerId !== drag?.pointerId) return;
+      const end = point(event);
+      if (box.hidden && Math.hypot(end[0] - drag.start[0], end[1] - drag.start[1]) < 5) return;
+      const rect = bounds(drag.start, end);
+      box.hidden = false;
+      box.style.left = `${rect.left}px`;
+      box.style.top = `${rect.top}px`;
+      box.style.width = `${rect.right - rect.left}px`;
+      box.style.height = `${rect.bottom - rect.top}px`;
     });
-    target.addEventListener('pointerup', event => {
-      if (event.button === 0 && down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) < 5) this.pick(event);
-      down = null;
-    });
-    target.addEventListener('pointercancel', () => { down = null; });
+    const finish = event => {
+      if (event.pointerId !== drag?.pointerId) return;
+      const { start, additive } = drag;
+      const wasBox = !box.hidden;
+      box.hidden = true;
+      drag = null;
+      if (event.type !== 'pointerup' || !this.mesh) return;
+      const end = point(event);
+      if (wasBox || Math.hypot(end[0] - start[0], end[1] - start[1]) >= 5) {
+        this.selectBox(bounds(start, end), additive || event.shiftKey);
+      } else {
+        this.pick(event, additive || event.shiftKey);
+      }
+    };
+    target.addEventListener('pointerup', finish);
+    target.addEventListener('pointercancel', finish);
+    target.addEventListener('lostpointercapture', finish);
   }
 
   show() {
@@ -152,13 +204,14 @@ export class MeshWorkspace {
       this.ui['mesh-base-color'].value = this.ui['mesh-base-color'].defaultValue;
       this.status('');
     }
-    this.select(null);
+    this.curvatures = this.edgeIds = null;
+    this.select([]);
   }
 
   serialize() { return this.data ? structuredClone(this.data) : null; }
 
   clearObjects() {
-    for (const name of ['mesh', 'wire', 'faceHighlight', 'edgeHighlight', 'vertexHighlight', 'markedEdges', 'markedVertices', 'verticesDisplay']) {
+    for (const name of ['mesh', 'wire', 'selectionHighlight', 'markedEdges', 'markedVertices', 'verticesDisplay']) {
       const object = this[name];
       if (!object) continue;
       object.removeFromParent();
@@ -252,19 +305,45 @@ export class MeshWorkspace {
   }
 
   mark(color) {
-    if (this.selected === null) return;
+    if (!this.selection.size) return;
     this.confirmReplace = false;
     this.status('当前帧的独立网格');
-    const key = `${this.mode}:${this.selected}`;
-    if (color) this.data.marks[key] = color;
-    else delete this.data.marks[key];
+    for (const value of this.selection) {
+      const key = `${this.mode}:${value}`;
+      if (color) this.data.marks[key] = color;
+      else delete this.data.marks[key];
+    }
     this.paintFaces();
     this.drawMarks();
     this.refresh();
   }
 
-  pick(event) {
-    if (!this.mesh) return;
+  edgeKey(a, b) { return a <= b ? `${a},${b}` : `${b},${a}`; }
+
+  *elements() {
+    const { positions, indices } = this.data;
+    if (this.mode === 'edge') {
+      if (!this.edgeIds) {
+        this.edgeIds = new Set();
+        for (let i = 0; i < indices.length; i += 3) {
+          const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]];
+          this.edgeIds.add(this.edgeKey(a, b)).add(this.edgeKey(b, c)).add(this.edgeKey(c, a));
+        }
+      }
+      yield* this.edgeIds;
+      return;
+    }
+    const count = this.mode === 'vertex' ? positions.length / 3 : indices.length / 3;
+    for (let index = 0; index < count; index++) yield index;
+  }
+
+  center(vertices, target, scratch) {
+    target.set(0, 0, 0);
+    for (const index of vertices) target.add(scratch.fromArray(this.data.positions, index * 3));
+    return target.divideScalar(vertices.length);
+  }
+
+  pick(event, additive) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(
       (event.clientX - rect.left) / rect.width * 2 - 1,
@@ -272,51 +351,95 @@ export class MeshWorkspace {
     ), this.camera);
     const [hit] = this.ray.intersectObject(this.mesh);
     if (!hit) {
-      this.select(null);
+      if (!additive) this.select([]);
       return;
     }
     const indices = this.vertices('face', hit.faceIndex);
-    if (this.mode === 'face') {
-      this.select(hit.faceIndex);
-    } else if (this.mode === 'vertex') {
-      this.select(indices.reduce((nearest, index) =>
-        this.point(index).distanceToSquared(hit.point) < this.point(nearest).distanceToSquared(hit.point) ? index : nearest));
-    } else {
+    let value = hit.faceIndex;
+    if (this.mode === 'vertex') {
+      value = indices.reduce((nearest, index) =>
+        this.point(index).distanceToSquared(hit.point) < this.point(nearest).distanceToSquared(hit.point) ? index : nearest);
+    } else if (this.mode === 'edge') {
       const sides = [[indices[0], indices[1]], [indices[1], indices[2]], [indices[2], indices[0]]];
       const distance = ([a, b]) => new THREE.Line3(this.point(a), this.point(b))
         .closestPointToPoint(hit.point, true, new THREE.Vector3()).distanceToSquared(hit.point);
-      const closest = sides.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-      this.select(closest.sort((a, b) => a - b).join(','));
+      value = this.edgeKey(...sides.reduce((a, b) => distance(a) <= distance(b) ? a : b));
     }
+    this.select([value], additive);
   }
 
-  select(value) {
-    this.selected = value;
+  selectBox(rect, additive) {
+    const width = this.renderer.domElement.clientWidth, height = this.renderer.domElement.clientHeight;
+    const projected = new THREE.Vector3(), scratch = new THREE.Vector3();
+    const selection = [];
+    for (const value of this.elements()) {
+      this.center(this.vertices(this.mode, value), projected, scratch).project(this.camera);
+      if (projected.z < -1 || projected.z > 1) continue;
+      const x = (projected.x + 1) * width / 2;
+      const y = (1 - projected.y) * height / 2;
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) selection.push(value);
+    }
+    this.select(selection, additive);
+  }
+
+  selectByAttribute() {
+    if (!this.data) return;
+    const attribute = this.ui['mesh-attribute'].value;
+    const min = this.ui['mesh-attribute-min'].valueAsNumber;
+    const max = this.ui['mesh-attribute-max'].valueAsNumber;
+    const low = Number.isNaN(min) ? -Infinity : min;
+    const high = Number.isNaN(max) ? Infinity : max;
+    const status = this.ui['mesh-attribute-status'];
+    if (low > high) {
+      status.textContent = '最小值不能大于最大值';
+      return;
+    }
+    const curvature = attribute === 'curvature';
+    if (curvature && !this.data.grid) {
+      status.textContent = '当前网格没有可用的曲率';
+      return;
+    }
+    const axis = { x: 'x', y: 'z', z: 'y' }[attribute];
+    if (!curvature && !axis) return;
+    const center = new THREE.Vector3(), scratch = new THREE.Vector3();
+    const selection = [];
+    for (const id of this.elements()) {
+      const vertices = this.vertices(this.mode, id);
+      const value = curvature ? this.curvature(vertices) : this.center(vertices, center, scratch)[axis];
+      if (Number.isFinite(value) && value >= low && value <= high) selection.push(id);
+    }
+    this.select(selection);
+    if (!selection.length) status.textContent = '没有符合条件的元素';
+  }
+
+  get selected() {
+    return this.selection.size === 1 ? this.selection.values().next().value : null;
+  }
+
+  select(values, additive = false) {
+    if (!additive) this.selection.clear();
+    for (const value of values) this.selection.add(value);
     this.confirmReplace = false;
     if (this.data) this.status('当前帧的独立网格');
-    const active = value !== null;
-    this.ui['mesh-properties'].hidden = !active;
-    this.ui['mesh-position'].hidden = !active || this.mode !== 'vertex';
+    const single = this.selected !== null;
+    this.ui['mesh-properties'].hidden = !single;
+    this.ui['mesh-position'].hidden = !single || this.mode !== 'vertex';
     this.ui['mesh-material'].disabled = !this.data;
-    this.ui['mesh-marking'].disabled = !active;
+    this.ui['mesh-marking'].disabled = !this.selection.size;
     this.ui['mesh-frame'].disabled = !this.data;
+    this.ui['mesh-attribute-select'].hidden = !this.data;
+    this.ui['mesh-attribute-status'].textContent = '';
     const label = this.ui['mesh-selection'];
-    label.hidden = active;
-    if (active) this.inspect();
+    label.hidden = single;
+    label.textContent = this.selection.size ? `已选中 ${this.selection.size} 项` : '选择顶点、边或面';
+    if (single) this.inspect();
     this.highlight();
     this.refresh();
   }
 
-  inspect() {
-    const vertices = this.vertices(this.mode, this.selected);
-    const center = vertices.reduce((sum, index) => sum.add(this.point(index)), new THREE.Vector3())
-      .divideScalar(vertices.length);
-    const values = [center.x, center.z, center.y];
-    values.forEach((value, index) => {
-      document.getElementById(`mesh-${'xyz'[index]}`).textContent = value.toFixed(5);
-      this.fields[index].value = Number(value.toPrecision(8));
-    });
-    if (this.data.grid && !this.curvatures) {
+  curvature(vertices) {
+    if (!this.data.grid) return NaN;
+    if (!this.curvatures) {
       const [columns, rows] = this.data.grid;
       const size = this.data.positions.length / 3;
       this.curvatures = new Float64Array(size);
@@ -325,39 +448,60 @@ export class MeshWorkspace {
         columns, rows, uStencils: derivativeStencils(columns), vStencils: derivativeStencils(rows)
       }, 'gaussian');
     }
-    const finite = this.curvatures ? vertices.map(index => this.curvatures[index]).filter(Number.isFinite) : [];
-    this.ui['mesh-curvature'].textContent = finite.length
-      ? (finite.reduce((sum, value) => sum + value, 0) / finite.length).toPrecision(5) : '—';
+    let count = 0, sum = 0;
+    for (const index of vertices) {
+      const value = this.curvatures[index];
+      if (!Number.isFinite(value)) continue;
+      sum += value;
+      count++;
+    }
+    return count ? sum / count : NaN;
+  }
+
+  inspect() {
+    const vertices = this.vertices(this.mode, this.selected);
+    const center = this.center(vertices, new THREE.Vector3(), new THREE.Vector3());
+    const values = [center.x, center.z, center.y];
+    values.forEach((value, index) => {
+      document.getElementById(`mesh-${'xyz'[index]}`).textContent = value.toFixed(5);
+      this.fields[index].value = Number(value.toPrecision(8));
+    });
+    const curvature = this.curvature(vertices);
+    this.ui['mesh-curvature'].textContent = Number.isFinite(curvature) ? curvature.toPrecision(5) : '—';
   }
 
   highlight() {
-    for (const name of ['faceHighlight', 'edgeHighlight', 'vertexHighlight']) {
-      const object = this[name];
-      if (!object) continue;
-      object.removeFromParent();
-      object.geometry.dispose();
-      object.material.dispose();
-      this[name] = null;
+    if (this.selectionHighlight) {
+      this.selectionHighlight.removeFromParent();
+      this.selectionHighlight.geometry.dispose();
+      this.selectionHighlight.material.dispose();
+      this.selectionHighlight = null;
     }
-    if (this.selected === null) return;
-    const points = this.vertices(this.mode, this.selected).map(index => this.point(index));
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    if (!this.selection.size) return;
+    const coords = [];
+    for (const value of this.selection) {
+      for (const index of this.vertices(this.mode, value)) {
+        const offset = index * 3;
+        coords.push(this.data.positions[offset], this.data.positions[offset + 1], this.data.positions[offset + 2]);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
     const color = 0xff9e63;
-    const name = `${this.mode}Highlight`;
     if (this.mode === 'vertex') {
-      this[name] = new THREE.Points(geometry, new THREE.PointsMaterial({
-        color, size: 10, sizeAttenuation: false, depthTest: false
+      this.selectionHighlight = new THREE.Points(geometry, new THREE.PointsMaterial({
+        color, size: 8, sizeAttenuation: false, depthTest: false
       }));
     } else if (this.mode === 'edge') {
-      this[name] = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, depthTest: false }));
+      this.selectionHighlight = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color, depthTest: false }));
     } else {
-      this[name] = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+      this.selectionHighlight = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
         color, side: THREE.DoubleSide, transparent: true, opacity: 0.58, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
       }));
     }
-    this[name].renderOrder = 2;
-    this.scene.add(this[name]);
+    this.selectionHighlight.renderOrder = 2;
+    this.scene.add(this.selectionHighlight);
   }
 
   frame() {

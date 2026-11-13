@@ -298,6 +298,7 @@ class App {
     const home = document.getElementById('page-home');
     const studio = document.getElementById('page-studio');
     if (page === 'home') {
+      this.mathNodes.closeMenu();
       home.classList.add('active');
       studio.classList.remove('active');
       this.refreshProjectList();
@@ -1741,6 +1742,7 @@ class App {
   }
 
   onKeyframeEdited(param, idx) {
+    this.selectKeyframeForEdit(param, idx);
     this.refreshParameterUI();
     this.renderCurrentFrame(this.keyframes.currentTime, this.keyframes.evaluateAll(this.keyframes.currentTime));
   }
@@ -2299,6 +2301,7 @@ class App {
     viewTabs.forEach(button => button.addEventListener('click', () => {
       activate(viewTabs, button);
       const workspace = button.dataset.viewTab;
+      if (workspace !== 'algebra') this.mathNodes.closeMenu();
       for (const name of ['view', 'algebra', 'geometry']) {
         document.getElementById(`workspace-${name}`).hidden = name !== workspace;
       }

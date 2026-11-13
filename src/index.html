@@ -6,6 +6,7 @@
   <title>Math Studio</title>
   <link rel="icon" type="image/png" href="./app_icon.png">
   <link rel="stylesheet" href="./styles/win11_settings.css">
+  <link rel="stylesheet" href="./styles/math_nodes.css">
   <link rel="stylesheet" href="./lib/katex.min.css">
 </head>
 <body>
@@ -1195,12 +1196,9 @@
           <section class="algebra-nodes" aria-label="数学节点">
             <div class="node-formula"><span>函数</span><div id="hud-formula-render" class="formula-render"></div></div>
             <div class="editor-toolbar">
-              <select id="node-kind" class="win11-select" aria-label="节点类型"></select>
-              <button id="add-math-node" class="win11-btn sm" type="button">添加节点</button>
-              <button id="delete-math-node" class="win11-btn sm" type="button" disabled>删除所选</button>
               <span id="node-status" role="status"></span>
             </div>
-            <div id="node-scroll" class="node-scroll">
+            <div id="node-scroll" class="node-scroll" tabindex="0" aria-label="节点编辑器">
               <div id="node-board" class="node-board">
                 <svg class="node-links" aria-hidden="true"></svg>
                 <div class="node-cards"></div>
@@ -1223,6 +1221,7 @@
             <div id="mesh-canvas"></div>
             <aside class="mesh-inspector">
               <h3>网格属性</h3>
+              <p class="viewport-hint">中键拖动旋转，左键拖动框选，Shift 加选</p>
               <p id="mesh-selection">选择顶点、边或面</p>
               <dl id="mesh-properties" class="geometry-stats" hidden>
                 <dt>X</dt><dd id="mesh-x"></dd>
@@ -1235,6 +1234,19 @@
                 <label>Y <input class="win11-input" type="number" step="any" required></label>
                 <label>Z <input class="win11-input" type="number" step="any" required></label>
                 <button class="win11-btn sm" type="submit">更新坐标</button>
+              </form>
+              <form id="mesh-attribute-select" hidden>
+                <h3>按属性选择</h3>
+                <select id="mesh-attribute" class="win11-select" aria-label="筛选属性">
+                  <option value="x">X</option>
+                  <option value="y">Y</option>
+                  <option value="z">Z</option>
+                  <option value="curvature">高斯曲率 K</option>
+                </select>
+                <label>最小值 <input id="mesh-attribute-min" class="win11-input" type="number" step="any"></label>
+                <label>最大值 <input id="mesh-attribute-max" class="win11-input" type="number" step="any"></label>
+                <button class="win11-btn sm" type="submit">按属性选择</button>
+                <output id="mesh-attribute-status" role="status"></output>
               </form>
               <fieldset id="mesh-marking" disabled>
                 <legend>选区标记</legend>

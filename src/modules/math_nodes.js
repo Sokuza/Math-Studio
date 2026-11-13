@@ -28,6 +28,13 @@ const kinds = {
   ...operations
 };
 
+const groups = [
+  ['参数与时间', ['parameter', 'constant', 'time', 'output']],
+  ['运算', ['add', 'subtract', 'multiply', 'divide', 'power', 'mod']],
+  ['函数组', ['sin', 'cos', 'tan', 'sqrt', 'exp', 'log', 'abs']],
+  ['范围与混合', ['min', 'max', 'clamp', 'mix']]
+];
+
 const element = (tag, className, label) => {
   const node = document.createElement(tag);
   node.className = className;
@@ -42,33 +49,80 @@ export class MathNodes {
     this.scroll = document.getElementById('node-scroll');
     this.cards = this.board.querySelector('.node-cards');
     this.svg = this.board.querySelector('svg');
-    this.kind = document.getElementById('node-kind');
     this.status = document.getElementById('node-status');
-    this.removeButton = document.getElementById('delete-math-node');
+    this.zoom = 1;
+    this.pan = [0, 0];
+    this.selectionBox = element('div', 'node-box-select');
+    this.selectionBox.hidden = true;
+    this.selectionBox.setAttribute('aria-hidden', 'true');
+    this.scroll.append(this.selectionBox);
+
+    this.menu = element('div', 'node-menu');
+    this.menu.hidden = true;
+    this.menu.setAttribute('aria-label', '添加节点');
+    this.categories = element('div', 'node-menu-categories');
+    this.choices = element('div', 'node-menu-items');
+    this.menu.append(this.categories, this.choices);
+    document.body.append(this.menu);
     this.load();
-    document.getElementById('add-math-node').addEventListener('click', () => this.add(this.kind.value));
-    this.removeButton.addEventListener('click', () => this.remove());
-    this.board.addEventListener('pointerdown', event => this.pointerDown(event));
-    this.board.addEventListener('click', event => this.portClick(event));
-    this.board.addEventListener('dblclick', event => {
+
+    this.scroll.addEventListener('pointerdown', event => this.pointerDown(event));
+    this.scroll.addEventListener('click', event => this.portClick(event));
+    this.scroll.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      this.openMenu(event.clientX, event.clientY);
+    });
+    this.scroll.addEventListener('wheel', event => this.zoomAt(event), { passive: false });
+    this.scroll.addEventListener('dblclick', event => {
       const input = event.target.closest('[data-input]');
       if (!input) return;
       const node = this.byId.get(input.closest('.math-node').dataset.id);
       node.inputs[Number(input.dataset.input)] = null;
+      this.pending = null;
       this.changed();
+      this.scroll.focus({ preventScroll: true });
     });
     this.scroll.addEventListener('keydown', event => {
-      if (event.key === 'Delete' && !event.target.matches('input, select')) {
-        this.remove();
+      if (event.target.matches('input, select, textarea, [contenteditable]')) return;
+      if (event.key === 'Delete') {
+        event.preventDefault();
         event.stopPropagation();
+        this.remove();
+        this.scroll.focus({ preventScroll: true });
+      } else if (event.key === 'Home' && this.nodes.length) {
+        event.preventDefault();
+        this.frameNodes();
+      } else if (event.key === 'Escape' && this.pending) {
+        this.pending = null;
+        this.drawLinks();
+      } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault();
+        const rect = this.scroll.getBoundingClientRect();
+        this.openMenu(rect.left + rect.width / 2, rect.top + rect.height / 2);
       }
     });
-    new ResizeObserver(() => this.drawLinks()).observe(this.board);
+    this.menu.addEventListener('keydown', event => this.menuKey(event));
+    this.menu.addEventListener('focusout', event => {
+      if (event.relatedTarget && !this.menu.contains(event.relatedTarget)) this.closeMenu();
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!this.menu.contains(event.target)) this.closeMenu();
+    });
+    window.addEventListener('blur', () => this.closeMenu());
+    new ResizeObserver(() => {
+      this.closeMenu();
+      if (this.fitOnOpen && this.scroll.clientWidth && this.scroll.clientHeight) this.frameNodes();
+      this.drawLinks();
+    }).observe(this.scroll);
   }
 
   load(data) {
-    this.selected = null;
+    this.selected = new Set();
     this.pending = null;
+    this.closeMenu();
+    this.zoom = 1;
+    this.pan = [0, 0];
+    this.paintView();
     this.nodes = [];
     this.byId = new Map();
     for (const record of (Array.isArray(data) ? data.slice(0, 200) : [])) {
@@ -76,8 +130,8 @@ export class MathNodes {
       const node = {
         id: record.id,
         kind: record.kind,
-        x: Number.isFinite(record.x) ? Math.max(8, Math.min(10000, record.x)) : 18,
-        y: Number.isFinite(record.y) ? Math.max(8, Math.min(10000, record.y)) : 18,
+        x: Number.isFinite(record.x) ? record.x : 18,
+        y: Number.isFinite(record.y) ? record.y : 18,
         parameter: typeof record.parameter === 'string' ? record.parameter : 'A',
         value: Number.isFinite(record.value) ? record.value : 1,
         inputs: Array.from({length: kinds[record.kind][1]}, (_, i) =>
@@ -86,34 +140,34 @@ export class MathNodes {
       this.nodes.push(node);
       this.byId.set(node.id, node);
     }
+    this.fitOnOpen = this.nodes.length > 0;
+    if (this.fitOnOpen && this.scroll.clientWidth && this.scroll.clientHeight) this.frameNodes();
     this.render();
   }
 
   serialize() { return structuredClone(this.nodes); }
 
-  add(kind) {
+  add(kind, [x, y]) {
     if (!Object.hasOwn(kinds, kind) || this.nodes.length >= 200) return;
-    const count = this.nodes.length;
     const id = globalThis.crypto.randomUUID();
     const node = {
-      id, kind, x: this.scroll.scrollLeft + 18 + count % 4 * 177,
-      y: this.scroll.scrollTop + 18 + Math.floor(count / 4) % 5 * 120,
+      id, kind, x, y,
       value: 1, parameter: 'A', inputs: Array(kinds[kind][1]).fill(null)
     };
     this.nodes.push(node);
     this.byId.set(id, node);
-    this.selected = id;
+    this.selected = new Set([id]);
+    this.pending = null;
     this.changed();
-    this.nodeElement(id).scrollIntoView({block: 'nearest', inline: 'nearest'});
   }
 
   remove() {
-    if (!this.selected) return;
-    const id = this.selected;
-    this.nodes = this.nodes.filter(node => node.id !== id);
-    this.byId.delete(id);
-    for (const node of this.nodes) node.inputs = node.inputs.map(input => input === id ? null : input);
-    this.selected = this.pending = null;
+    if (!this.selected.size) return;
+    this.nodes = this.nodes.filter(node => !this.selected.has(node.id));
+    for (const id of this.selected) this.byId.delete(id);
+    for (const node of this.nodes) node.inputs = node.inputs.map(input => this.selected.has(input) ? null : input);
+    this.selected.clear();
+    this.pending = null;
     this.changed();
   }
 
@@ -173,25 +227,132 @@ export class MathNodes {
   }
 
   render() {
-    const choice = this.kind.value;
-    const groups = [
-      ['参数与时间', ['parameter', 'constant', 'time', 'output']],
-      ['运算', ['add', 'subtract', 'multiply', 'divide', 'power', 'mod']],
-      ['函数组', ['sin', 'cos', 'tan', 'sqrt', 'exp', 'log', 'abs']],
-      ['范围与混合', ['min', 'max', 'clamp', 'mix']]
-    ];
-    this.kind.replaceChildren(...groups.map(([label, entries]) => {
-      const group = document.createElement('optgroup');
-      group.label = translate(label);
-      group.append(...entries.map(kind => new Option(translate(kinds[kind][0]), kind)));
-      return group;
-    }));
-    if (Object.hasOwn(kinds, choice)) this.kind.value = choice;
+    this.closeMenu();
     this.cards.replaceChildren(...this.nodes.map(node => this.createCard(node)));
-    this.updateBounds();
-    this.select(this.selected);
-    this.status.textContent = this.nodes.length ? '拖动端口连线，双击输入端口断开' : '添加参数或数学节点，连接到写入参数节点';
+    this.paintSelection();
+    this.status.textContent = '右键添加节点 · 中键平移 · 滚轮缩放 · 左键拖动框选 · Delete 删除';
     this.drawLinks();
+  }
+
+  viewportPoint(clientX, clientY) {
+    const rect = this.scroll.getBoundingClientRect();
+    return [clientX - rect.left - this.scroll.clientLeft, clientY - rect.top - this.scroll.clientTop];
+  }
+
+  worldPoint(clientX, clientY) {
+    const [x, y] = this.viewportPoint(clientX, clientY);
+    return [(x - this.pan[0]) / this.zoom, (y - this.pan[1]) / this.zoom];
+  }
+
+  frameNodes() {
+    const left = Math.min(...this.nodes.map(node => node.x));
+    const top = Math.min(...this.nodes.map(node => node.y));
+    const right = Math.max(...this.nodes.map(node => node.x + 140));
+    const bottom = Math.max(...this.nodes.map(node => node.y + 132));
+    const margin = 16;
+    this.zoom = Math.max(0.25, Math.min(1,
+      (this.scroll.clientWidth - 2 * margin) / (right - left),
+      (this.scroll.clientHeight - 2 * margin) / (bottom - top)
+    ));
+    this.pan = [margin - left * this.zoom, margin - top * this.zoom];
+    this.fitOnOpen = false;
+    this.paintView();
+  }
+
+  paintView() {
+    const [x, y] = this.pan;
+    this.board.style.transform = `translate(${x}px, ${y}px) scale(${this.zoom})`;
+    this.scroll.style.backgroundPosition = `${x}px ${y}px`;
+    const spacing = Math.max(8, this.zoom * 16);
+    this.scroll.style.backgroundSize = `${spacing}px ${spacing}px`;
+  }
+
+  zoomAt(event) {
+    event.preventDefault();
+    if (this.gesture) return;
+    this.closeMenu();
+    const anchor = this.worldPoint(event.clientX, event.clientY);
+    const cursor = this.viewportPoint(event.clientX, event.clientY);
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 160 : 1);
+    this.zoom = Math.max(0.25, Math.min(2.75, this.zoom * Math.exp(-delta * 0.0015)));
+    this.pan = cursor.map((value, index) => value - anchor[index] * this.zoom);
+    this.paintView();
+  }
+
+  openMenu(clientX, clientY) {
+    if (this.gesture) return;
+    this.closeMenu();
+    this.menuPoint = [clientX, clientY];
+    this.menuOrigin = this.worldPoint(clientX, clientY);
+    this.categories.replaceChildren(...groups.map(([label], index) => {
+      const button = element('button', 'node-menu-row', translate(label));
+      button.type = 'button';
+      button.setAttribute('aria-expanded', 'false');
+      button.addEventListener('pointerenter', () => this.showCategory(index));
+      button.addEventListener('click', () => {
+        this.showCategory(index);
+        this.choices.firstElementChild.focus({ preventScroll: true });
+      });
+      return button;
+    }));
+    this.menu.hidden = false;
+    this.showCategory(0);
+    this.categories.firstElementChild.focus({ preventScroll: true });
+  }
+
+  showCategory(index) {
+    if (this.category === index && this.choices.childElementCount) return;
+    this.category = index;
+    [...this.categories.children].forEach((button, i) => button.setAttribute('aria-expanded', String(i === index)));
+    this.choices.replaceChildren(...groups[index][1].map(kind => {
+      const button = element('button', 'node-menu-row', translate(kinds[kind][0]));
+      button.type = 'button';
+      button.dataset.nodeKind = kind;
+      button.addEventListener('click', () => {
+        const origin = this.menuOrigin;
+        this.closeMenu(true);
+        this.add(kind, origin);
+      });
+      return button;
+    }));
+    this.positionMenu();
+  }
+
+  positionMenu() {
+    const [x, y] = this.menuPoint;
+    this.menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - this.menu.offsetWidth - 4))}px`;
+    this.menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - this.menu.offsetHeight - 4))}px`;
+  }
+
+  closeMenu(focus = false) {
+    if (this.menu.hidden) return;
+    this.menu.hidden = true;
+    this.category = null;
+    if (focus) this.scroll.focus({ preventScroll: true });
+  }
+
+  menuKey(event) {
+    const inCategory = this.categories.contains(event.target);
+    const column = inCategory ? this.categories : this.choices;
+    const buttons = [...column.children];
+    const index = buttons.indexOf(event.target);
+    if (event.key === 'Escape') {
+      this.closeMenu(true);
+      event.stopPropagation();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = (index + step + buttons.length) % buttons.length;
+      buttons[next].focus({ preventScroll: true });
+      if (inCategory) this.showCategory(next);
+    } else if (event.key === 'ArrowRight' && inCategory) {
+      this.showCategory(index);
+      this.choices.firstElementChild.focus({ preventScroll: true });
+    } else if (event.key === 'ArrowLeft' && !inCategory) {
+      this.categories.children[this.category].focus({ preventScroll: true });
+    } else {
+      return;
+    }
+    event.preventDefault();
   }
 
   createCard(node) {
@@ -235,14 +396,8 @@ export class MathNodes {
     return card;
   }
 
-  nodeElement(id) {
-    return [...this.cards.children].find(card => card.dataset.id === id);
-  }
-
-  select(id) {
-    this.selected = id;
-    for (const card of this.cards.children) card.classList.toggle('selected', card.dataset.id === id);
-    this.removeButton.disabled = !id;
+  paintSelection() {
+    for (const card of this.cards.children) card.classList.toggle('selected', this.selected.has(card.dataset.id));
   }
 
   portClick(event) {
@@ -262,62 +417,120 @@ export class MathNodes {
   }
 
   pointerDown(event) {
-    if (event.button !== 0) return;
+    if (this.gesture || (event.button !== 0 && event.button !== 1)) return;
     const card = event.target.closest('.math-node');
-    this.select(card?.dataset.id || null);
-    const node = this.byId.get(this.selected);
+    const id = card?.dataset.id;
     const port = event.target.closest('[data-output]');
     const header = event.target.closest('.math-node-title');
-    if (!node || (!port && !header)) return;
+    const pan = event.button === 1;
+    if (pan || !event.target.closest('input, button, select')) {
+      event.preventDefault();
+      this.scroll.focus({ preventScroll: true });
+    }
+
+    if (!pan && id) {
+      if (event.shiftKey) {
+        if (this.selected.has(id)) this.selected.delete(id);
+        else this.selected.add(id);
+      } else if (!this.selected.has(id) || !header) {
+        this.selected = new Set([id]);
+      }
+      this.paintSelection();
+      if (!port && !header) return;
+    }
+
     const start = [event.clientX, event.clientY];
-    const origin = [node.x, node.y];
+    const oldPan = [...this.pan];
+    const initial = new Set(this.selected);
+    const dragging = header && this.selected.has(id)
+      ? [...this.cards.children].filter(node => this.selected.has(node.dataset.id)).map(node => {
+        const record = this.byId.get(node.dataset.id);
+        return [node, record, record.x, record.y];
+      })
+      : [];
+    if (!pan && !id) {
+      this.pending = null;
+      if (!event.shiftKey) this.selected.clear();
+      this.paintSelection();
+      this.drawLinks();
+    }
+    const pointer = event.pointerId;
+    this.gesture = true;
+    if (pan) this.scroll.classList.add('panning');
+    if (!port || pan) this.scroll.setPointerCapture(pointer);
     let moved = false;
     const move = next => {
+      if (next.pointerId !== pointer) return;
       const dx = next.clientX - start[0], dy = next.clientY - start[1];
       if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved && port && !pan) this.scroll.setPointerCapture(pointer);
       moved = true;
-      if (port) {
-        const rect = this.board.getBoundingClientRect();
-        this.drawLinks(node.id, [next.clientX - rect.left, next.clientY - rect.top]);
-      } else {
-        node.x = Math.max(8, Math.min(10000, origin[0] + dx));
-        node.y = Math.max(8, Math.min(10000, origin[1] + dy));
-        card.style.left = `${node.x}px`;
-        card.style.top = `${node.y}px`;
-        this.updateBounds();
+      if (pan) {
+        this.pan = [oldPan[0] + dx, oldPan[1] + dy];
+        this.paintView();
+      } else if (port) {
+        this.drawLinks(id, this.worldPoint(next.clientX, next.clientY));
+      } else if (header) {
+        for (const [node, record, x, y] of dragging) {
+          record.x = x + dx / this.zoom;
+          record.y = y + dy / this.zoom;
+          node.style.left = `${record.x}px`;
+          node.style.top = `${record.y}px`;
+        }
         this.drawLinks();
+      } else {
+        this.boxSelect(start, [next.clientX, next.clientY], event.shiftKey ? initial : []);
       }
     };
     const finish = next => {
+      if (next.pointerId !== pointer) return;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
-      if (!port || !moved) return;
+      this.scroll.removeEventListener('lostpointercapture', finish);
+      this.gesture = false;
+      this.scroll.classList.remove('panning');
+      this.selectionBox.hidden = true;
+      if (!moved || pan || !port) return;
       this.suppressClick = true;
       setTimeout(() => { this.suppressClick = false; }, 0);
       this.pending = null;
       const input = next.type === 'pointerup' && document.elementFromPoint(next.clientX, next.clientY)?.closest('[data-input]');
-      if (input) this.connect(node.id, input.closest('.math-node').dataset.id, Number(input.dataset.input));
+      if (input) this.connect(id, input.closest('.math-node').dataset.id, Number(input.dataset.input));
       this.drawLinks();
+      this.scroll.focus({ preventScroll: true });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
+    this.scroll.addEventListener('lostpointercapture', finish);
   }
 
-  updateBounds() {
-    this.board.style.width = `${Math.max(0, ...this.nodes.map(node => node.x + 185))}px`;
-    this.board.style.height = `${Math.max(0, ...this.nodes.map(node => node.y + 170))}px`;
+  boxSelect(start, end, initial) {
+    const left = Math.min(start[0], end[0]), right = Math.max(start[0], end[0]);
+    const top = Math.min(start[1], end[1]), bottom = Math.max(start[1], end[1]);
+    const [x, y] = this.viewportPoint(left, top);
+    this.selectionBox.hidden = false;
+    Object.assign(this.selectionBox.style, {
+      left: `${x}px`, top: `${y}px`, width: `${right - left}px`, height: `${bottom - top}px`
+    });
+    this.selected = new Set(initial);
+    for (const card of this.cards.children) {
+      const bounds = card.getBoundingClientRect();
+      if (left < bounds.right && right > bounds.left && top < bounds.bottom && bottom > bounds.top) {
+        this.selected.add(card.dataset.id);
+      }
+    }
+    this.paintSelection();
   }
 
   drawLinks(previewId, previewEnd) {
     if (!this.board.clientWidth) return;
-    const origin = this.board.getBoundingClientRect();
     const cards = new Map([...this.cards.children].map(card => [card.dataset.id, card]));
     const paths = [];
     const center = port => {
       const r = port.getBoundingClientRect();
-      return [r.left + r.width / 2 - origin.left, r.top + r.height / 2 - origin.top];
+      return this.worldPoint(r.left + r.width / 2, r.top + r.height / 2);
     };
     const wire = (from, to) => {
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');

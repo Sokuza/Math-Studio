@@ -1,5 +1,13 @@
 // Display text and dynamic message patterns, in [Simplified Chinese, English] order.
 export const messages = {
+  "中键拖动旋转，左键拖动框选，Shift 加选": ["中键拖动旋转，左键拖动框选，Shift 加选", "Middle-drag to orbit, left-drag to box select, Shift to add"],
+  "节点编辑器": ["节点编辑器", "Node editor"],
+  "右键添加节点 · 中键平移 · 滚轮缩放 · 左键拖动框选 · Delete 删除": ["右键添加节点 · 中键平移 · 滚轮缩放 · 左键拖动框选 · Delete 删除", "Right-click to add · Middle-drag to pan · Scroll to zoom · Left-drag to select · Delete to remove"],
+  "按属性选择": ["按属性选择", "Select by attribute"],
+  "筛选属性": ["筛选属性", "Selection attribute"],
+  "没有符合条件的元素": ["没有符合条件的元素", "No matching elements"],
+  "最小值不能大于最大值": ["最小值不能大于最大值", "The minimum must not exceed the maximum"],
+  "当前网格没有可用的曲率": ["当前网格没有可用的曲率", "Curvature is unavailable for this mesh"],
   "视口工作区": ["视口工作区", "Viewport workspace"],
   "左视图": ["左视图", "Left view"],
   "数学节点": ["数学节点", "Math nodes"],
@@ -610,6 +618,7 @@ export const messages = {
 };
 
 export const messagePatterns = {
+  "已选中 {0} 项": ["已选中 {0} 项", "{0} selected"],
   "已拾取切点: ({0}, {1}, {2})": ["已拾取切点: ({0}, {1}, {2})", "Tangent point selected: ({0}, {1}, {2})"],
   "确定删除项目「{0}」吗？此操作不可撤销。": ["确定删除项目「{0}」吗？此操作不可撤销。", "Delete “{0}”? This cannot be undone."],
   "已新建项目: {0}": ["已新建项目: {0}", "Created project: {0}"],

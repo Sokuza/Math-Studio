@@ -2595,3 +2595,16 @@ body.focus-3d #workspace .viewport-pane { grid-area: 1 / 1; }
 .mesh-inspector input { max-width: 100%; min-width: 0; }
 .mesh-inspector input[type="color"] { width: 30px; height: 21px; }
 .mesh-inspector dd { overflow-wrap: anywhere; }
+
+.mesh-selection-box {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border: 1px solid #8bb9ee;
+  background: #8bb9ee25;
+}
+
+.mesh-selection-box[hidden] { display: none; }
+
+#mesh-attribute-select output:empty { display: none; }
+#mesh-attribute-select output { color: var(--win-text-secondary); overflow-wrap: anywhere; }

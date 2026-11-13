@@ -43,7 +43,7 @@ export class TimelineEditor {
 
     this._cssW = 0;
     this._cssH = 0;
-    this._interaction = null; // { type: 'scrub' | 'keyframe', param, idx }
+    this._interaction = null;
 
     this.bindEvents();
 
@@ -238,7 +238,9 @@ export class TimelineEditor {
     const live = isFinite(liveVal) ? liveVal.toFixed(2) : '--';
     ctx.fillText(live, this.curveMode ? 10 : 54, top + (this.curveMode ? 32 : 14));
 
-    const range = this.valueRange(param);
+    const drag = this._interaction;
+    const range = drag?.type === 'keyframe' && drag.param === name && drag.range
+      ? drag.range : this.valueRange(param);
     if (this.curveMode) {
       // Value range labels
       ctx.fillStyle = this.colors.muted;
@@ -315,7 +317,7 @@ export class TimelineEditor {
         const x = this.xForTime(kf.time);
         const y = this.yForValue(kf.value, range, top);
         if (Math.abs(px - x) <= 9 && Math.abs(py - y) <= 9) {
-          return { param: name, idx, kf };
+          return { param: name, idx, kf, x, y, range, top };
         }
       }
       return { param: name, idx: -1, kf: null };
@@ -339,29 +341,36 @@ export class TimelineEditor {
 
   bindEvents() {
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this._interaction) return;
       e.preventDefault();
       const { x, y } = this.pointerPos(e);
       this.canvas.setPointerCapture(e.pointerId);
 
-      const inRuler = y < (this.padTop + this.rulerHeight);
-      if (inRuler) {
-        this._interaction = { type: 'scrub' };
-        this.scrubTo(x);
-        return;
-      }
-
-      const hit = this.hitTestKeyframe(x, y);
-      if (hit && hit.kf) {
+      const hit = y >= this.padTop + this.rulerHeight ? this.hitTestKeyframe(x, y) : null;
+      if (hit?.kf) {
         this.selectedParam = hit.param;
         this.selectedKeyframeIdx = hit.idx;
+        // The value scale is fixed until release. Including the in-progress keyframe
+        // in every new range would let it expand the scale on the next pointer move.
+        this._interaction = {
+          type: 'keyframe',
+          pointerId: e.pointerId,
+          param: hit.param,
+          keyframe: hit.kf,
+          range: this.curveMode ? hit.range : null,
+          trackTop: hit.top,
+          offsetX: x - hit.x,
+          offsetY: y - hit.y,
+          moved: false
+        };
         this.onSelect(hit.param, hit.idx);
-        this._interaction = { type: 'keyframe', param: hit.param, idx: hit.idx, moved: false };
         this.draw();
       } else {
-        this._interaction = { type: 'scrub' };
+        this._interaction = { type: 'scrub', pointerId: e.pointerId };
         this.scrubTo(x);
-        if (hit && hit.param) {
+        if (hit?.param) {
           this.selectedParam = hit.param;
+          this.selectedKeyframeIdx = -1;
           this.onSelect(hit.param, -1);
           this.draw();
         }
@@ -369,40 +378,48 @@ export class TimelineEditor {
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (!this._interaction) return;
+      const drag = this._interaction;
+      if (!drag || e.pointerId !== drag.pointerId) return;
       const { x, y } = this.pointerPos(e);
-      if (this._interaction.type === 'scrub') {
+      if (drag.type === 'scrub') {
         this.scrubTo(x);
-      } else if (this._interaction.type === 'keyframe') {
-        const param = this.keyframes.parameters[this._interaction.param];
-        if (!param) return;
-        const kf = param.keyframes[this._interaction.idx];
-        if (!kf) return;
-        kf.time = this.timeForX(x);
-        if (this.curveMode) {
-          const range = this.valueRange(param);
-          const top = this.trackTop(this.getTrackNames().indexOf(this._interaction.param));
-          kf.value = Math.max(range.min, Math.min(range.max, this.valueForY(y, range, top)));
-        }
-        // Keep keyframes sorted while dragging.
-        param.keyframes.sort((a, b) => a.time - b.time);
-        this._interaction.idx = param.keyframes.indexOf(kf);
-        this.selectedKeyframeIdx = this._interaction.idx;
-        this._interaction.moved = true;
-        this.draw();
+        return;
       }
+
+      const keyframes = this.keyframes.parameters[drag.param]?.keyframes;
+      const keyframe = drag.keyframe;
+      if (!keyframes?.includes(keyframe)) return;
+
+      const time = this.timeForX(x - drag.offsetX);
+      let value = keyframe.value;
+      if (drag.range) {
+        const { min, max } = drag.range;
+        const candidate = this.valueForY(y - drag.offsetY, drag.range, drag.trackTop);
+        if (Number.isFinite(candidate)) value = Math.max(min, Math.min(max, candidate));
+      }
+
+      if (!Number.isFinite(time) || (time === keyframe.time && value === keyframe.value)) return;
+      keyframe.time = time;
+      keyframe.value = value;
+      keyframes.sort((a, b) => a.time - b.time);
+      this.selectedKeyframeIdx = keyframes.indexOf(keyframe);
+      drag.moved = true;
+      this.draw();
     });
 
     const finish = (e) => {
-      if (!this._interaction) return;
-      const inter = this._interaction;
+      const drag = this._interaction;
+      if (!drag || e.pointerId !== drag.pointerId) return;
       this._interaction = null;
-      if (inter.type === 'keyframe' && inter.moved) {
-        this.onKeyframeChanged(inter.param, inter.idx);
-      }
+      if (drag.type !== 'keyframe' || !drag.moved) return;
+
+      const idx = this.keyframes.parameters[drag.param]?.keyframes.indexOf(drag.keyframe);
+      if (idx >= 0) this.onKeyframeChanged(drag.param, idx);
+      this.draw();
     };
     this.canvas.addEventListener('pointerup', finish);
     this.canvas.addEventListener('pointercancel', finish);
+    this.canvas.addEventListener('lostpointercapture', finish);
 
     this.canvas.addEventListener('dblclick', (e) => {
       const { x, y } = this.pointerPos(e);
