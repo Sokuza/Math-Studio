@@ -16,7 +16,7 @@
     <div class="menubar-left">
       <!-- 1. Math-Studio Menu -->
       <div class="menu-item" id="menu-math-studio">
-        <span class="menu-label brand"><img class="brand-icon" src="./app_icon.png" width="15" height="15" alt="">Math Studio <span class="app-version">v2.0.4</span></span>
+        <span class="menu-label brand"><img class="brand-icon" src="./app_icon.png" width="15" height="15" alt="">Math Studio <span class="app-version">v2.1.0</span></span>
         <div class="menu-dropdown">
           <div class="menu-option" data-action="mathstudio-about">
             <span class="opt-label">About (关于)</span>
@@ -999,10 +999,10 @@
       <div class="splitter splitter-v" id="sidebar-splitter" title="拖动调整左侧面板宽度"></div>
       <section class="workspace-panel viewport-pane" aria-label="3D 视口">
         <div class="viewport-header">
-          <div class="workspace-tabs" aria-label="视口信息">
-            <button type="button" class="workspace-tab active" data-view-tab="view" aria-pressed="true">View</button>
-            <button type="button" class="workspace-tab" data-view-tab="algebra" aria-pressed="false">Algebra</button>
-            <button type="button" class="workspace-tab" data-view-tab="geometry" aria-pressed="false">Geometry</button>
+          <div class="workspace-tabs" aria-label="视口工作区">
+            <button type="button" class="workspace-tab active" data-view-tab="view" aria-controls="workspace-view" aria-pressed="true">View</button>
+            <button type="button" class="workspace-tab" data-view-tab="algebra" aria-controls="workspace-algebra" aria-pressed="false">Algebra</button>
+            <button type="button" class="workspace-tab" data-view-tab="geometry" aria-controls="workspace-geometry" aria-pressed="false">Geometry</button>
           </div>
           <div class="viewport-settings">
             <details class="viewport-popover" id="overlay-menu">
@@ -1097,6 +1097,7 @@
           </div>
         </div>
 
+        <div class="viewport-workspace" id="workspace-view">
         <!-- 3D canvas area (flexible) -->
         <div class="viewport-canvas-wrap">
           <div id="viewport-canvas-container">
@@ -1112,8 +1113,6 @@
                 <dt>Z</dt><dd id="picked-z">—</dd>
               </dl>
             </div>
-            <div id="algebra-info" hidden><div id="hud-formula-render" class="formula-render"></div></div>
-            <div id="geometry-info" hidden><span id="viewport-geometry-info"></span></div>
           </div>
           <div class="viewport-gizmo" id="viewport-gizmo" aria-label="坐标轴视角">
             <button class="gizmo-axis" type="button" data-axis="1,0,0" data-camera-view="right" title="沿 X 轴查看">X</button>
@@ -1186,6 +1185,71 @@
             <output id="viewport-zoom-value" for="viewport-zoom">100%</output>
           </label>
         </div>
+        </div>
+        <section class="viewport-workspace algebra-workspace" id="workspace-algebra" hidden>
+          <div class="orthographic-views">
+            <figure><figcaption><b>X</b><span>左视图</span></figcaption><canvas data-ortho="left" aria-label="左视图"></canvas></figure>
+            <figure><figcaption><b>Y</b><span>正视图</span></figcaption><canvas data-ortho="front" aria-label="正视图"></canvas></figure>
+            <figure><figcaption><b>Z</b><span>顶视图</span></figcaption><canvas data-ortho="top" aria-label="顶视图"></canvas></figure>
+          </div>
+          <section class="algebra-nodes" aria-label="数学节点">
+            <div class="node-formula"><span>函数</span><div id="hud-formula-render" class="formula-render"></div></div>
+            <div class="editor-toolbar">
+              <select id="node-kind" class="win11-select" aria-label="节点类型"></select>
+              <button id="add-math-node" class="win11-btn sm" type="button">添加节点</button>
+              <button id="delete-math-node" class="win11-btn sm" type="button" disabled>删除所选</button>
+              <span id="node-status" role="status"></span>
+            </div>
+            <div id="node-scroll" class="node-scroll">
+              <div id="node-board" class="node-board">
+                <svg class="node-links" aria-hidden="true"></svg>
+                <div class="node-cards"></div>
+              </div>
+            </div>
+          </section>
+        </section>
+        <section class="viewport-workspace geometry-workspace" id="workspace-geometry" hidden>
+          <div class="editor-toolbar">
+            <button id="mesh-capture" class="win11-btn sm" type="button">捕获当前网格</button>
+            <div class="workspace-tabs" aria-label="网格选择模式">
+              <button class="workspace-tab active" type="button" data-mesh-mode="vertex" aria-pressed="true">Points</button>
+              <button class="workspace-tab" type="button" data-mesh-mode="edge" aria-pressed="false">Edges</button>
+              <button class="workspace-tab" type="button" data-mesh-mode="face" aria-pressed="false">Faces</button>
+            </div>
+            <button id="mesh-frame" class="win11-btn sm" type="button">适配</button>
+            <span id="mesh-source" role="status"></span>
+          </div>
+          <div class="mesh-body">
+            <div id="mesh-canvas"></div>
+            <aside class="mesh-inspector">
+              <h3>网格属性</h3>
+              <p id="mesh-selection">选择顶点、边或面</p>
+              <dl id="mesh-properties" class="geometry-stats" hidden>
+                <dt>X</dt><dd id="mesh-x"></dd>
+                <dt>Y</dt><dd id="mesh-y"></dd>
+                <dt>Z</dt><dd id="mesh-z"></dd>
+                <dt>高斯曲率 K</dt><dd id="mesh-curvature"></dd>
+              </dl>
+              <form id="mesh-position" hidden>
+                <label>X <input class="win11-input" type="number" step="any" required></label>
+                <label>Y <input class="win11-input" type="number" step="any" required></label>
+                <label>Z <input class="win11-input" type="number" step="any" required></label>
+                <button class="win11-btn sm" type="submit">更新坐标</button>
+              </form>
+              <fieldset id="mesh-marking" disabled>
+                <legend>选区标记</legend>
+                <input id="mesh-mark-color" type="color" value="#ff9763" aria-label="标记颜色">
+                <button id="mesh-mark" class="win11-btn sm" type="button">应用</button>
+                <button id="mesh-unmark" class="win11-btn sm" type="button">清除</button>
+              </fieldset>
+              <fieldset id="mesh-material" disabled>
+                <legend>材质</legend>
+                <label>底色 <input id="mesh-base-color" type="color" value="#667d9d"></label>
+                <label>粗糙度 <input id="mesh-roughness" type="range" min="0" max="1" step="0.01" value="0.65"></label>
+              </fieldset>
+            </aside>
+          </div>
+        </section>
       </section>
       <div class="splitter splitter-v" id="content-splitter" title="拖动调整属性面板宽度"></div>
       <aside class="workspace-panel attribute-panel" id="attribute-panel" aria-labelledby="attribute-title">
@@ -1295,7 +1359,7 @@
           <img class="app-logo" src="./app_icon.png" width="64" height="64" alt="Math Studio 图标">
           <div>
             <h2 style="font-size: 20px; font-weight: 600;">Math Studio</h2>
-            <p style="font-size: 13px; color: var(--win-accent);">v2.0.4</p>
+            <p style="font-size: 13px; color: var(--win-accent);">v2.1.0</p>
             <p style="font-size: 12px; color: var(--win-text-secondary); margin-top: 3px;">高级数学函数与复合动画可视化工作台</p>
           </div>
         </div>
@@ -1492,7 +1556,7 @@
       <div class="rich-modal-body">
         <div style="text-align: center; margin-bottom: 16px;">
           <div style="font-size: 20px; font-weight: 600;">Math Studio 2.0</div>
-          <div style="font-size: 12px; color: var(--win-text-secondary); margin-top: 2px;">版本编号: 2.0.4.20261017 (Release)</div>
+          <div style="font-size: 12px; color: var(--win-text-secondary); margin-top: 2px;">版本编号: 2.1.0</div>
           <div style="display: inline-block; padding: 3px 10px; background: rgba(0, 255, 136, 0.15); color: #00ff88; border-radius: 12px; font-size: 11px; margin-top: 8px; font-weight: 500;">● 全部运行组件就绪</div>
         </div>
 

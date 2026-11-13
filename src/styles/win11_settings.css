@@ -2406,3 +2406,192 @@ body.focus-3d #workspace .viewport-pane { grid-area: 1 / 1; }
 #workspace .program-panel .section-group-title {
   overflow-wrap: anywhere;
 }
+
+#workspace .viewport-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+#workspace .viewport-workspace[hidden],
+#workspace .viewport-settings[hidden],
+#workspace .mesh-inspector [hidden] {
+  display: none;
+}
+
+#workspace .algebra-workspace {
+  display: grid;
+  grid-template-rows: minmax(84px, 1fr) minmax(130px, 1fr);
+  gap: 5px;
+  padding-top: 5px;
+}
+
+.orthographic-views {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 0;
+  gap: 4px;
+}
+
+.orthographic-views figure {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid var(--workspace-divider);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.orthographic-views figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--workspace-divider);
+}
+
+.orthographic-views figcaption b { color: #80a8da; }
+.orthographic-views canvas { display: block; width: 100%; height: 0; flex: 1; }
+
+.algebra-nodes {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border: 1px solid var(--workspace-divider);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.node-formula,
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  padding: 3px 5px;
+  border-bottom: 1px solid var(--workspace-divider);
+}
+
+.node-formula > span { white-space: nowrap; }
+.node-formula .formula-render {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.editor-toolbar { flex-wrap: wrap; }
+.editor-toolbar [role="status"] { color: var(--win-text-secondary); font-size: 11px; }
+
+.node-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background-color: var(--workspace-inset);
+}
+
+.node-board {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+  background-image: radial-gradient(var(--workspace-divider) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.node-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.node-links path {
+  fill: none;
+  stroke: #82addf;
+  stroke-width: 2;
+}
+
+.math-node {
+  position: absolute;
+  width: 140px;
+  display: grid;
+  gap: 4px;
+  padding: 0 6px 5px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 5px;
+  background: var(--workspace-panel);
+  box-shadow: 0 2px 7px #0004;
+}
+
+.math-node.selected { border-color: #8bb9ee; }
+.math-node-title {
+  margin: 0 -6px;
+  padding: 3px 6px;
+  border-radius: 4px 4px 0 0;
+  background: var(--workspace-selected);
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none;
+}
+
+.node-field { width: 100%; }
+.node-port-row { display: flex; align-items: center; gap: 5px; min-height: 15px; }
+.node-output { justify-content: flex-end; }
+
+.node-port {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #a0b9d4;
+  background: var(--workspace-inset);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.node-port:is(:hover, .linked, .pending) { background: #89b6eb; }
+
+.mesh-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(124px, 24%, 182px);
+  gap: 4px;
+  padding-top: 4px;
+}
+
+#mesh-canvas {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--workspace-divider);
+  border-radius: 5px;
+  background: var(--workspace-inset);
+}
+
+#mesh-canvas canvas { position: absolute; inset: 0; display: block; }
+
+.mesh-inspector {
+  padding: 6px;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--workspace-divider);
+  border-radius: 5px;
+}
+
+.mesh-inspector h3 { margin: 0 0 6px; font-size: 12px; }
+.mesh-inspector p { margin-bottom: 6px; color: var(--win-text-secondary); }
+.mesh-inspector form,
+.mesh-inspector fieldset {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 7px;
+}
+
+.mesh-inspector fieldset { border: 1px solid var(--workspace-divider); padding: 4px; }
+.mesh-inspector label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 5px; }
+.mesh-inspector input { max-width: 100%; min-width: 0; }
+.mesh-inspector input[type="color"] { width: 30px; height: 21px; }
+.mesh-inspector dd { overflow-wrap: anywhere; }

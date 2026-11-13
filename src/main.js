@@ -13,6 +13,9 @@ import { PresetsManager } from './modules/presets_manager.js';
 import { CodeGenerator } from './modules/code_generator.js';
 import { PanelManager } from './modules/panel_manager.js';
 import { TimelineEditor } from './modules/timeline_editor.js';
+import { MathNodes } from './modules/math_nodes.js';
+import { MeshWorkspace } from './modules/mesh_workspace.js';
+import { OrthographicViews } from './modules/orthographic_views.js';
 import { InterfaceLanguage, getLocale, translate } from './modules/i18n.js';
 
 const legendNumberFormats = {
@@ -87,6 +90,16 @@ class App {
     this.initTimelinePlayback();
     this.initTimelineToolbar();
     this.initCameraPanel();
+    const renderFrame = () => {
+      const time = this.keyframes.currentTime;
+      this.renderCurrentFrame(time, this.keyframes.evaluateAll(time));
+    };
+    this.mathNodes = new MathNodes(() => {
+      renderFrame();
+      this.updateCodeGenerator(document.querySelector('.code-tab-btn.active')?.dataset.lang);
+    });
+    this.meshWorkspace = new MeshWorkspace(this.viewport, renderFrame);
+    this.orthographicViews = new OrthographicViews(document.getElementById('workspace-algebra'), this.viewport);
     this.initWorkspaceControls();
     this.initViewportDisplayControls();
     this.initLayoutManager();
@@ -177,6 +190,7 @@ class App {
     document.getElementById('language-select').value = locale;
     try { localStorage.setItem('mathstudio_interface_language', locale); } catch {}
     this.syncPresetLanguage();
+    this.mathNodes.render();
     this.legendKey = null;
     this.updateShadingLegend();
     this.geometryKey = null;
@@ -764,6 +778,7 @@ class App {
         break;
       case 'layout-fullscreen-3d':
         this.showPage('studio');
+        document.querySelector('[data-view-tab="view"]').click();
         document.body.classList.toggle('focus-3d');
         requestAnimationFrame(() => this.viewport.onWindowResize());
         const isFocus = document.body.classList.contains('focus-3d');
@@ -997,7 +1012,7 @@ class App {
     } catch (e) {}
 
     const reportObj = {
-      app: 'Math Studio v2.0.4 Enterprise',
+      app: 'Math Studio v2.1.0 Enterprise',
       time: new Date().toISOString(),
       screen: `${window.screen.width}x${window.screen.height} (ratio: ${window.devicePixelRatio})`,
       gpu: glInfo,
@@ -1019,7 +1034,7 @@ class App {
     window.addEventListener('keydown', async (e) => {
       // Don't intercept if user is typing in input or textarea
       const tag = (e.target.tagName || '').toLowerCase();
-      const isInput = tag === 'input' || tag === 'textarea';
+      const isInput = ['input', 'textarea', 'select', 'button'].includes(tag);
 
       // F11: Toggle Fullscreen
       if (e.key === 'F11') {
@@ -1143,7 +1158,7 @@ class App {
       setTimeout(() => {
         btn.textContent = '🔄 检查更新';
         btn.disabled = false;
-        this.toast('✓ 当前 Math Studio 2.0.4 已是最新发布版本！', 'success');
+        this.toast('当前版本：Math Studio 2.1.0', 'success');
       }, 600);
     });
 
@@ -1218,6 +1233,8 @@ class App {
       currentTime: this.keyframes.currentTime,
       fourierEpicyclesActive: this.fourierEpicyclesActive,
       activeHarmonics: JSON.parse(JSON.stringify(this.activeHarmonics || [])),
+      mathNodes: this.mathNodes.serialize(),
+      meshSnapshot: this.meshWorkspace.serialize(),
       viewport: {
         colormap: shading.palette,
         wireframe: guides.settings.wireMode === 'only',
@@ -1234,6 +1251,9 @@ class App {
   }
 
   applyProject(data) {
+    this.mathNodes.load(data.mathNodes);
+    this.meshWorkspace.load(data.meshSnapshot);
+    this.invalidateCompiledFunction();
     if (data.activeType) this.activeType = data.activeType;
     if (data.activeSetup) this.activeSetup = Object.assign({}, this.activeSetup, data.activeSetup);
     this.activeSetup.type = this.activeType;
@@ -1269,6 +1289,9 @@ class App {
   }
 
   resetProjectState() {
+    this.mathNodes.load();
+    this.meshWorkspace.load();
+    this.invalidateCompiledFunction();
     this.activeType = 'explicit';
     this.activeSetup = {
       type: 'explicit',
@@ -2115,6 +2138,7 @@ class App {
       }
 
       // Temporarily resize viewport renderer to target resolution for pristine frame capture
+      document.querySelector('[data-view-tab="view"]').click();
       const origWidth = this.viewport.container.clientWidth;
       const origHeight = this.viewport.container.clientHeight;
       this.viewport.resizeRenderer(width, height, false);
@@ -2173,7 +2197,7 @@ class App {
     const codeBox = document.getElementById('generated-code-box');
     if (!codeBox) return;
 
-    const currentParams = this.keyframes.evaluateAll(this.keyframes.currentTime);
+    const currentParams = this.mathNodes.evaluate(this.keyframes.evaluateAll(this.keyframes.currentTime));
     if (lang === 'threejs') {
       codeBox.textContent = CodeGenerator.generateThreeJsHtml(this.activeSetup, currentParams);
     } else {
@@ -2274,9 +2298,13 @@ class App {
 
     viewTabs.forEach(button => button.addEventListener('click', () => {
       activate(viewTabs, button);
+      const workspace = button.dataset.viewTab;
       for (const name of ['view', 'algebra', 'geometry']) {
-        document.getElementById(`${name}-info`).hidden = name !== button.dataset.viewTab;
+        document.getElementById(`workspace-${name}`).hidden = name !== workspace;
       }
+      document.querySelector('.viewport-settings').hidden = workspace !== 'view';
+      if (workspace === 'algebra') this.orthographicViews.refresh();
+      if (workspace === 'geometry') this.meshWorkspace.show();
     }));
 
     timelineTabs.forEach(button => button.addEventListener('click', () => {
@@ -2437,6 +2465,7 @@ class App {
 
   openViewportSettings(id) {
     this.showPage('studio');
+    document.querySelector('[data-view-tab="view"]').click();
     this.viewportMenus.forEach(menu => { menu.open = menu.id === id; });
     document.getElementById(id).querySelector('summary').focus();
   }
@@ -2523,6 +2552,8 @@ class App {
     document.documentElement.setAttribute('data-theme', theme);
     this.viewport.scene.background.setHex(sceneColor);
     this.viewport.setGuideTheme(theme === 'light');
+    this.orthographicViews.refresh();
+    this.meshWorkspace.refresh();
     this.timelineEditor.draw();
   }
 
@@ -2544,8 +2575,6 @@ class App {
       document.getElementById(`geometry-${name}`).textContent = value;
       document.getElementById(`layer-${name}`).textContent = value;
     }
-    document.getElementById('viewport-geometry-info').textContent =
-      `Points ${points.toLocaleString(getLocale())} · Edges ${edges.toLocaleString(getLocale())} · Faces ${faces.toLocaleString(getLocale())}`;
   }
 
   syncCameraPanel() {
@@ -2757,6 +2786,7 @@ class App {
   // 3D Frame Render Evaluation
   // --------------------------------------------------------------------------
   renderCurrentFrame(t, scope) {
+    scope = this.mathNodes.evaluate(scope);
     const fn = this.getCompiledFunction();
     const metric = this.currentShadingMetric();
     const resolution = Math.max(20, Math.min(140, Math.round(Number(this.activeSetup.meshRes)) || 70));
@@ -2789,6 +2819,7 @@ class App {
     if (this.fourierEpicyclesActive && this.activeHarmonics.length > 0) {
       this.viewport.renderFourierEpicycles(this.activeHarmonics, t);
     }
+    this.orthographicViews.refresh();
   }
 }
 
