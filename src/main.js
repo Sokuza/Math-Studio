@@ -14,6 +14,7 @@ import { CodeGenerator } from './modules/code_generator.js';
 import { PanelManager } from './modules/panel_manager.js';
 import { TimelineEditor } from './modules/timeline_editor.js';
 import { MathNodes } from './modules/math_nodes.js';
+import { compileSurfaceDomain } from './modules/surface_domain.js';
 import { MeshWorkspace } from './modules/mesh_workspace.js';
 import { OrthographicViews } from './modules/orthographic_views.js';
 import { InterfaceLanguage, getLocale, translate } from './modules/i18n.js';
@@ -203,40 +204,47 @@ class App {
   // Workspace Navigation & Page Tabs
   // --------------------------------------------------------------------------
   initWorkspaceNavigation() {
-    const navItems = document.querySelectorAll('.workspace-nav .nav-item');
-    const sections = document.querySelectorAll('.page-section');
     const program = document.getElementById('settings-scroll-pane');
-    const back = document.getElementById('program-back');
+    const navItems = [...document.querySelectorAll('.workspace-nav .nav-item')];
+    const disclosures = navItems
+      .filter(item => item.dataset.target !== 'studio')
+      .map(item => [item, document.getElementById(`sec-${item.dataset.target}`)]);
+    const studio = navItems.find(item => item.dataset.target === 'studio');
+    const syncNav = () => {
+      for (const [item, section] of disclosures) {
+        item.classList.toggle('active', section.open);
+        item.setAttribute('aria-expanded', String(section.open));
+      }
+      studio.classList.toggle('active', !disclosures.some(([, section]) => section.open));
+    };
 
-    navItems.forEach(item => {
-      item.setAttribute('aria-pressed', String(item.classList.contains('active')));
+    for (const [item, section] of disclosures) {
+      item.setAttribute('aria-controls', section.id);
+      section.addEventListener('toggle', () => {
+        syncNav();
+        if (section.id === 'sec-export' && section.open) {
+          this.updateCodeGenerator(document.querySelector('.code-tab-btn.active')?.dataset.lang);
+        }
+      });
+    }
+    for (const item of navItems) {
       item.addEventListener('click', () => {
         document.body.classList.remove('focus-3d');
         if (!document.getElementById('page-studio').classList.contains('active')) this.showPage('studio');
-        navItems.forEach(button => {
-          button.classList.toggle('active', button === item);
-          button.setAttribute('aria-pressed', String(button === item));
-        });
-        sections.forEach(section => section.classList.toggle('active', section.id === `sec-${item.dataset.target}`));
-        back.hidden = item.dataset.target === 'studio';
-        program.scrollTop = 0;
-        if (item.dataset.target === 'export') this.updateCodeGenerator();
-      });
-    });
 
-    const entries = [...program.querySelectorAll('[data-program]')];
-    entries.forEach(button => {
-      button.addEventListener('click', () => {
-        this.switchToTab(button.dataset.program);
-        back.focus();
+        const section = document.getElementById(`sec-${item.dataset.target}`);
+        if (section) {
+          section.open = true;
+          const summary = section.firstElementChild;
+          summary.focus({ preventScroll: true });
+          summary.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+          syncNav();
+        } else {
+          program.scrollTop = 0;
+        }
       });
-    });
-    back.addEventListener('click', () => {
-      const activeTool = [...navItems].find(item => item.classList.contains('active'));
-      this.switchToTab('studio');
-      const entry = entries.find(button => button.dataset.program === activeTool?.dataset.target);
-      (entry || entries[0]).focus();
-    });
+    }
+    syncNav();
     document.getElementById('workspace-home-btn').addEventListener('click', () => this.showPage('home'));
 
     const search = document.getElementById('nav-search-input');
@@ -256,7 +264,6 @@ class App {
       const selector = document.getElementById('preset-selector');
       selector.value = match.id;
       selector.dispatchEvent(new Event('change'));
-      search.blur();
     });
   }
 
@@ -685,14 +692,18 @@ class App {
         this.switchToTab('export');
         this.toast('已导航至视频导出面板，点击下方按钮开始导出', 'success');
         break;
-      case 'export-threejs':
-        this.downloadFile('math_studio_standalone.html', CodeGenerator.generateThreeJsHtml(this.activeSetup), 'text/html');
+      case 'export-threejs': {
+        const params = this.mathNodes.evaluate(this.keyframes.evaluateAll(this.keyframes.currentTime));
+        this.downloadFile('math_studio_standalone.html', CodeGenerator.generateThreeJsHtml(this.activeSetup, params), 'text/html');
         this.toast('独立 HTML5+Three.js 交互单文件已导出！', 'success');
         break;
-      case 'export-python':
-        this.downloadFile('math_studio_animation.py', CodeGenerator.generatePythonMatplotlib(this.activeSetup), 'text/x-python');
+      }
+      case 'export-python': {
+        const params = this.mathNodes.evaluate(this.keyframes.evaluateAll(this.keyframes.currentTime));
+        this.downloadFile('math_studio_animation.py', CodeGenerator.generatePythonMatplotlib(this.activeSetup, params), 'text/x-python');
         this.toast('Python (Matplotlib 3D) 动画脚本已导出！', 'success');
         break;
+      }
       case 'export-png':
         this.exportPngSnapshot();
         break;
@@ -1035,7 +1046,7 @@ class App {
     window.addEventListener('keydown', async (e) => {
       // Don't intercept if user is typing in input or textarea
       const tag = (e.target.tagName || '').toLowerCase();
-      const isInput = ['input', 'textarea', 'select', 'button'].includes(tag);
+      const isInput = ['input', 'textarea', 'select', 'button', 'summary'].includes(tag);
 
       // F11: Toggle Fullscreen
       if (e.key === 'F11') {
@@ -1177,6 +1188,9 @@ class App {
           else {
             if (obj.type) this.activeType = obj.type;
             if (obj.expr) this.activeSetup.expr = obj.expr;
+            this.activeSetup.domain = typeof obj.domain === 'string' ? obj.domain : '';
+            this.invalidateCompiledFunction();
+            this.syncInputsFromSetup();
             if (obj.params) {
               for (const k in obj.params) {
                 if (!this.keyframes.parameters[k]) this.keyframes.addParameter(k, obj.params[k]);
@@ -1258,6 +1272,8 @@ class App {
     if (data.activeType) this.activeType = data.activeType;
     if (data.activeSetup) this.activeSetup = Object.assign({}, this.activeSetup, data.activeSetup);
     this.activeSetup.type = this.activeType;
+    // Files created before domain expressions used the entire sampling rectangle.
+    this.activeSetup.domain = typeof data.activeSetup?.domain === 'string' ? data.activeSetup.domain : '';
 
     this.syncTypeBlocks();
     this.syncInputsFromSetup();
@@ -1349,6 +1365,10 @@ class App {
     document.getElementById('block-parametric-surface').style.display = this.activeType === 'parametric_surface' ? 'block' : 'none';
     document.getElementById('block-vector-field').style.display = this.activeType === 'vector_field' ? 'block' : 'none';
     document.getElementById('func-type-select').value = this.activeType;
+    for (const id of ['domain-expression-label', 'domain-expression', 'domain-apply', 'domain-help']) {
+      document.getElementById(id).hidden = this.activeType !== 'explicit';
+    }
+    document.getElementById('domain-error').hidden = true;
   }
 
   syncInputsFromSetup() {
@@ -1368,6 +1388,9 @@ class App {
     set('range-xmax', s.xRange ? s.xRange[1] : 5);
     set('range-ymin', s.yRange ? s.yRange[0] : -5);
     set('range-ymax', s.yRange ? s.yRange[1] : 5);
+    set('domain-expression', s.domain || '');
+    document.getElementById('domain-expression').removeAttribute('aria-invalid');
+    document.getElementById('domain-error').hidden = true;
     const meshEl = document.getElementById('mesh-res-slider');
     if (meshEl) meshEl.value = s.meshRes || 70;
     const meshVal = document.getElementById('mesh-res-val');
@@ -1447,6 +1470,32 @@ class App {
     };
 
     [xMinInput, xMaxInput, yMinInput, yMaxInput].forEach(inp => inp.addEventListener('change', updateDomain));
+
+    const domainInput = document.getElementById('domain-expression');
+    const applyDomain = () => {
+      const expression = domainInput.value.trim();
+      const error = document.getElementById('domain-error');
+      try {
+        this.domainPredicate = compileSurfaceDomain(expression);
+      } catch {
+        domainInput.setAttribute('aria-invalid', 'true');
+        error.hidden = false;
+        domainInput.focus();
+        return;
+      }
+      domainInput.removeAttribute('aria-invalid');
+      error.hidden = true;
+      this.activeSetup.domain = expression;
+      this.compiledDomainSource = expression;
+      this.renderCurrentFrame(this.keyframes.currentTime, this.keyframes.evaluateAll(this.keyframes.currentTime));
+      this.updateCodeGenerator(document.querySelector('.code-tab-btn.active')?.dataset.lang);
+    };
+    document.getElementById('domain-apply').addEventListener('click', applyDomain);
+    domainInput.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      applyDomain();
+    });
 
     // Mesh Resolution Slider
     const meshSlider = document.getElementById('mesh-res-slider');
@@ -1979,6 +2028,10 @@ class App {
     this.invalidateCompiledFunction();
     this.activeType = preset.type;
     this.activeSetup.type = preset.type;
+    this.activeSetup.domain = typeof preset.domain === 'string' ? preset.domain : '';
+    const domainInput = document.getElementById('domain-expression');
+    domainInput.value = this.activeSetup.domain;
+    domainInput.removeAttribute('aria-invalid');
     this.syncTypeBlocks();
 
     if (preset.type === 'explicit') {
@@ -2788,6 +2841,21 @@ class App {
   // --------------------------------------------------------------------------
   // 3D Frame Render Evaluation
   // --------------------------------------------------------------------------
+  getSurfaceDomain() {
+    const source = this.activeSetup.domain || '';
+    if (this.compiledDomainSource !== source) {
+      this.compiledDomainSource = source;
+      try {
+        this.domainPredicate = compileSurfaceDomain(source);
+      } catch {
+        this.domainPredicate = null;
+        document.getElementById('domain-expression').setAttribute('aria-invalid', 'true');
+        document.getElementById('domain-error').hidden = false;
+      }
+    }
+    return this.domainPredicate;
+  }
+
   renderCurrentFrame(t, scope) {
     scope = this.mathNodes.evaluate(scope);
     const fn = this.getCompiledFunction();
@@ -2799,13 +2867,15 @@ class App {
       this.syncShadingControls();
     }
     if (this.activeType === 'explicit') {
+      const domain = this.getSurfaceDomain();
       this.viewport.plotExplicitSurface(
         (x, y) => fn(x, y, scope),
         this.activeSetup.xRange,
         this.activeSetup.yRange,
         resolution,
         resolution,
-        metric
+        metric,
+        domain ? (x, y) => domain(x, y, scope) : null
       );
     } else if (this.activeType === 'parametric_curve') {
       this.viewport.plotParametricCurve((u) => fn(u, scope), this.activeSetup.uRange, 400, metric);

@@ -1,5 +1,9 @@
 // Display text and dynamic message patterns, in [Simplified Chinese, English] order.
 export const messages = {
+  "定义域表达式": ["定义域表达式", "Domain expression"],
+  "应用定义域": ["应用定义域", "Apply domain"],
+  "在 X/Y 范围内采样。单个等式按 ≤ 处理，留空使用整个矩形。": ["在 X/Y 范围内采样。单个等式按 ≤ 处理，留空使用整个矩形。", "Samples within X/Y bounds. A single equality means ≤. Leave blank for the full rectangle."],
+  "定义域表达式无效。请输入比较式，例如 x^2 + y^2 <= R。": ["定义域表达式无效。请输入比较式，例如 x^2 + y^2 <= R。", "Invalid domain expression. Enter a comparison such as x^2 + y^2 <= R."],
   "中键拖动旋转，左键拖动框选，Shift 加选": ["中键拖动旋转，左键拖动框选，Shift 加选", "Middle-drag to orbit, left-drag to box select, Shift to add"],
   "节点编辑器": ["节点编辑器", "Node editor"],
   "右键添加节点 · 中键平移 · 滚轮缩放 · 左键拖动框选 · Delete 删除": ["右键添加节点 · 中键平移 · 滚轮缩放 · 左键拖动框选 · Delete 删除", "Right-click to add · Middle-drag to pan · Scroll to zoom · Left-drag to select · Delete to remove"],

@@ -423,28 +423,10 @@
         </div>
       </section>
       <section class="workspace-panel program-panel" aria-labelledby="program-title">
-        <div class="program-header">
-          <h2 class="workspace-heading" id="program-title">Program</h2>
-          <button class="program-back" id="program-back" type="button" aria-controls="sec-studio" title="返回工具列表" hidden>
-            <span aria-hidden="true">‹</span><span>返回</span>
-          </button>
-        </div>
+        <h2 class="workspace-heading" id="program-title">Program</h2>
         <div class="content-pane" id="settings-scroll-pane">
-          <div class="page-section active" id="sec-studio">
-            <button class="program-entry" type="button" data-program="keyframes"><span>关键帧与参数</span><span aria-hidden="true">›</span></button>
-            <button class="program-entry" type="button" data-program="calculus"><span>微积分分析</span><span aria-hidden="true">›</span></button>
-            <button class="program-entry" type="button" data-program="presets"><span>函数预设</span><span aria-hidden="true">›</span></button>
-            <button class="program-entry" type="button" data-program="export"><span>生成代码与导出</span><span aria-hidden="true">›</span></button>
-          </div>
-        <!-- --------------------------------------------------------------
-             Page 2: 关键帧与复合函数动画 (Keyframes & Motion)
-             -------------------------------------------------------------- -->
-        <div class="page-section" id="sec-keyframes">
-          <div class="page-breadcrumbs">
-            <span>设置</span> <span>›</span> <span>关键帧与复合函数动画</span>
-          </div>
-          <h2 class="page-title">• 关键帧与复合函数动画</h2>
-
+        <details class="program-section" id="sec-keyframes">
+          <summary>关键帧与参数</summary>
           <div class="section-group-title">动画全局时间轴</div>
 
           <div class="win11-card">
@@ -561,18 +543,10 @@
               </div>
             </div>
           </div>
+        </details>
 
-        </div>
-
-        <!-- --------------------------------------------------------------
-             Page 3: 微积分与高等数学 (Calculus & Analysis)
-             -------------------------------------------------------------- -->
-        <div class="page-section" id="sec-calculus">
-          <div class="page-breadcrumbs">
-            <span>设置</span> <span>›</span> <span>微积分与高等数学</span>
-          </div>
-          <h2 class="page-title">• 微积分与高等数学分析</h2>
-
+        <details class="program-section" id="sec-calculus">
+          <summary>微积分分析</summary>
           <div class="section-group-title">符号导数与偏导数 (SymPy 核心)</div>
 
           <div class="win11-card">
@@ -733,18 +707,10 @@
               </div>
             </div>
           </div>
+        </details>
 
-        </div>
-
-        <!-- --------------------------------------------------------------
-             Page 4: 预设库与多波混合 (Presets & Fourier)
-             -------------------------------------------------------------- -->
-        <div class="page-section" id="sec-presets">
-          <div class="page-breadcrumbs">
-            <span>设置</span> <span>›</span> <span>预设库与多波混合</span>
-          </div>
-          <h2 class="page-title">• 预设库与多波混合</h2>
-
+        <details class="program-section" id="sec-presets">
+          <summary>函数预设</summary>
           <div class="section-group-title">经典动画预设快速载入</div>
 
           <div class="win11-card">
@@ -853,18 +819,10 @@
               </label>
             </div>
           </div>
+        </details>
 
-        </div>
-
-        <!-- --------------------------------------------------------------
-             Page 5: 代码生成与视频导出 (Code & MP4 Export)
-             -------------------------------------------------------------- -->
-        <div class="page-section" id="sec-export">
-          <div class="page-breadcrumbs">
-            <span>设置</span> <span>›</span> <span>代码生成与视频导出</span>
-          </div>
-          <h2 class="page-title">• 代码生成与视频导出</h2>
-
+        <details class="program-section" id="sec-export">
+          <summary>生成代码与导出</summary>
           <div class="section-group-title">独立动画代码生成</div>
 
           <div class="win11-card">
@@ -956,18 +914,10 @@
               </div>
             </div>
           </div>
+        </details>
 
-        </div>
-
-        <!-- --------------------------------------------------------------
-             Page 6: 首选项与视口设置 (Settings & Preferences)
-             -------------------------------------------------------------- -->
-        <div class="page-section" id="sec-preferences">
-          <div class="page-breadcrumbs">
-            <span>设置</span> <span>›</span> <span>首选项与视口设置</span>
-          </div>
-          <h2 class="page-title">• 首选项与视口渲染设置</h2>
-
+        <details class="program-section" id="sec-preferences">
+          <summary>首选项与视口设置</summary>
           <div class="section-group-title">语言</div>
           <div class="language-setting">
             <label class="card-title" for="language-select">界面语言</label>
@@ -991,9 +941,7 @@
               <span style="font-size: 12px; color: #00ff88; font-weight: bold;">● 全部就绪</span>
             </div>
           </div>
-
-        </div>
-
+        </details>
         </div>
       </section>
       </div>
@@ -1293,6 +1241,11 @@
                 <legend>定义域</legend>
                 <div><span>X</span><input type="number" id="range-xmin" class="win11-input" value="-5" aria-label="X 最小值"><input type="number" id="range-xmax" class="win11-input" value="5" aria-label="X 最大值"></div>
                 <div><span>Y</span><input type="number" id="range-ymin" class="win11-input" value="-5" aria-label="Y 最小值"><input type="number" id="range-ymax" class="win11-input" value="5" aria-label="Y 最大值"></div>
+                <label class="attribute-label" for="domain-expression" id="domain-expression-label">定义域表达式</label>
+                <input id="domain-expression" class="win11-input mono" type="text" maxlength="512" placeholder="x^2 + y^2 = R" aria-describedby="domain-help domain-error" spellcheck="false">
+                <button id="domain-apply" class="win11-btn sm" type="button">应用定义域</button>
+                <p class="viewport-hint" id="domain-help">在 X/Y 范围内采样。单个等式按 ≤ 处理，留空使用整个矩形。</p>
+                <p class="viewport-hint" id="domain-error" role="alert" hidden>定义域表达式无效。请输入比较式，例如 x^2 + y^2 &lt;= R。</p>
               </fieldset>
             </div>
           </details>

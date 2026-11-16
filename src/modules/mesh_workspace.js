@@ -163,10 +163,12 @@ export class MeshWorkspace {
       return;
     }
     const surface = this.viewport.surfaceCache;
+    const clipped = surface?.type === 'explicit-clipped';
     this.load({
       positions: Array.from(geometry.attributes.position.array),
       indices: Array.from(geometry.index.array),
-      grid: surface ? [surface.columns, surface.rows] : null,
+      grid: surface && !clipped ? [surface.columns, surface.rows] : null,
+      clipped,
       color: this.ui['mesh-base-color'].defaultValue,
       roughness: 0.65,
       marks: {}
@@ -181,9 +183,12 @@ export class MeshWorkspace {
     this.framed = false;
     this.data = null;
     const colorValid = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
-    if (Array.isArray(data?.positions) && data.positions.length <= 61000 && data.positions.length >= 9 &&
+    const clipped = data?.clipped === true;
+    const positionLimit = clipped ? 238000 : 61000;
+    const indexLimit = clipped ? 236000 : 118000;
+    if (Array.isArray(data?.positions) && data.positions.length <= positionLimit && data.positions.length >= 9 &&
         data.positions.length % 3 === 0 && data.positions.every(value => Number.isFinite(Math.fround(value))) &&
-        Array.isArray(data.indices) && data.indices.length <= 118000 && data.indices.length >= 3 &&
+        Array.isArray(data.indices) && data.indices.length <= indexLimit && data.indices.length >= 3 &&
         data.indices.length % 3 === 0 && data.indices.every(index =>
           Number.isInteger(index) && index >= 0 && index < data.positions.length / 3)) {
       const grid = Array.isArray(data.grid) && data.grid.length === 2 &&
@@ -192,7 +197,7 @@ export class MeshWorkspace {
       const marks = Object.fromEntries(Object.entries(data.marks || {}).filter(([key, value]) =>
         /^(vertex|edge|face):\d+(,\d+)?$/.test(key) && colorValid(value)));
       this.data = {
-        positions: [...data.positions], indices: [...data.indices], grid, marks,
+        positions: [...data.positions], indices: [...data.indices], grid, clipped, marks,
         color: colorValid(data.color) ? data.color : '#667d9d',
         roughness: Number.isFinite(data.roughness) ? THREE.MathUtils.clamp(data.roughness, 0, 1) : 0.65
       };
@@ -395,7 +400,7 @@ export class MeshWorkspace {
       return;
     }
     const curvature = attribute === 'curvature';
-    if (curvature && !this.data.grid) {
+    if (curvature && !this.data.grid && !this.data.clipped) {
       status.textContent = '当前网格没有可用的曲率';
       return;
     }
@@ -438,7 +443,10 @@ export class MeshWorkspace {
   }
 
   curvature(vertices) {
-    if (!this.data.grid) return NaN;
+    if (!this.data.grid && !this.data.clipped) return NaN;
+    if (!this.curvatures && this.data.clipped) {
+      this.curvatures = this.meshCurvature();
+    }
     if (!this.curvatures) {
       const [columns, rows] = this.data.grid;
       const size = this.data.positions.length / 3;
@@ -456,6 +464,39 @@ export class MeshWorkspace {
       count++;
     }
     return count ? sum / count : NaN;
+  }
+
+  meshCurvature() {
+    const { positions, indices } = this.data;
+    const size = positions.length / 3;
+    const angles = new Float64Array(size);
+    const areas = new Float64Array(size);
+    const edges = new Map();
+    const points = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const u = new THREE.Vector3(), v = new THREE.Vector3();
+    for (let i = 0; i < indices.length; i += 3) {
+      for (let corner = 0; corner < 3; corner++) {
+        points[corner].fromArray(positions, indices[i + corner] * 3);
+      }
+      const areaThird = u.subVectors(points[1], points[0]).cross(v.subVectors(points[2], points[0])).length() / 6;
+      if (!(areaThird > 0)) continue;
+      for (let corner = 0; corner < 3; corner++) {
+        const next = (corner + 1) % 3, previous = (corner + 2) % 3;
+        const index = indices[i + corner], neighbor = indices[i + next];
+        angles[index] += u.subVectors(points[next], points[corner]).angleTo(v.subVectors(points[previous], points[corner]));
+        areas[index] += areaThird;
+        const edge = Math.min(index, neighbor) * size + Math.max(index, neighbor);
+        edges.set(edge, (edges.get(edge) || 0) + 1);
+      }
+    }
+    for (const [edge, count] of edges) {
+      // Angle defect at an open boundary describes boundary turning, not surface curvature.
+      if (count !== 2) {
+        areas[Math.floor(edge / size)] = NaN;
+        areas[edge % size] = NaN;
+      }
+    }
+    return angles.map((angle, index) => areas[index] > 0 ? (2 * Math.PI - angle) / areas[index] : NaN);
   }
 
   inspect() {

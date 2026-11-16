@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ViewportGuides } from './viewport_guides.js';
+import { clipSurfaceGrid } from './clip_surface_grid.js';
 import { PropertyShading, derivativeStencils, sampleSurfaceProperty, sampleCurveProperty } from './property_shading.js';
 
 export class Viewport3D {
@@ -333,6 +334,18 @@ export class Viewport3D {
     if (previous?.type === type && previous.columns === columns && previous.rows === rows) return previous;
     this.clearPlot();
     const count = (columns + 1) * (rows + 1);
+    const cache = {
+      type, columns, rows, samples: new Float64Array(count * 3),
+      valid: new Uint8Array(count),
+      values: new Float64Array(count),
+      uStencils: derivativeStencils(columns),
+      vStencils: derivativeStencils(rows)
+    };
+    this.surfaceCache = cache;
+    if (type === 'explicit-clipped') {
+      cache.scores = new Float64Array(count);
+      return cache;
+    }
     const geometry = new THREE.BufferGeometry();
     const position = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
     const color = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
@@ -349,15 +362,8 @@ export class Viewport3D {
     geometry.setIndex(indices);
     this.setGridCounts(columns, rows);
     this.addPlotMesh(geometry);
-    this.surfaceCache = {
-      type, columns, rows, geometry, position, color,
-      samples: new Float64Array(count * 3),
-      valid: new Uint8Array(count),
-      values: new Float64Array(count),
-      uStencils: derivativeStencils(columns),
-      vStencils: derivativeStencils(rows)
-    };
-    return this.surfaceCache;
+    Object.assign(cache, { geometry, position, color });
+    return cache;
   }
 
   addPlotMesh(geometry) {
@@ -414,8 +420,8 @@ export class Viewport3D {
     }
   }
 
-  plotExplicitSurface(fn, xRange, yRange, columns, rows, metric) {
-    const cache = this.getSurface('explicit', columns, rows);
+  plotExplicitSurface(fn, xRange, yRange, columns, rows, metric, domain = null) {
+    const cache = this.getSurface(domain ? 'explicit-clipped' : 'explicit', columns, rows);
     const dx = (xRange[1] - xRange[0]) / columns;
     const dy = (yRange[1] - yRange[0]) / rows;
     let index = 0;
@@ -424,15 +430,70 @@ export class Viewport3D {
       for (let col = 0; col <= columns; col++, index++) {
         const x = xRange[0] + col * dx;
         let z = NaN;
-        try { z = fn(x, y); } catch {}
+        const score = domain ? domain(x, y) : 1;
+        const inside = Number.isFinite(score) && score >= 0;
+        // Curvature stencils can use neighboring samples just outside the clipping boundary.
+        if (inside || (domain && (metric === 'gaussian' || metric === 'mean'))) {
+          try { z = fn(x, y); } catch {}
+        }
         const finite = Number.isFinite(Math.fround(z));
         cache.valid[index] = finite ? 1 : 0;
+        if (domain) cache.scores[index] = score;
         cache.samples[index * 3] = x;
-        cache.samples[index * 3 + 1] = finite ? z : 0;
+        cache.samples[index * 3 + 1] = finite ? z : domain ? NaN : 0;
         cache.samples[index * 3 + 2] = y;
       }
     }
-    this.finishSurface(cache, metric);
+    if (domain) this.finishClippedSurface(cache, metric, domain, fn);
+    else this.finishSurface(cache, metric);
+  }
+
+  finishClippedSurface(cache, metric, domain, fn) {
+    const mesh = clipSurfaceGrid(cache.samples, cache.scores, cache.columns, cache.rows, domain, (x, y) => {
+      try { return fn(x, y); } catch { return NaN; }
+    });
+    this.wire?.geometry.dispose();
+    this.plotMesh?.geometry.dispose();
+    this.plotGroup.clear();
+    this.plotMesh = this.wire = null;
+    this.geometryCounts = { points: 0, edges: 0, faces: 0 };
+    if (!mesh.indices.length) {
+      this.shading.measure([]);
+      return;
+    }
+    const geometry = new THREE.BufferGeometry();
+    const position = new THREE.Float32BufferAttribute(mesh.positions, 3);
+    geometry.setAttribute('position', position);
+    geometry.setIndex(mesh.indices);
+    geometry.computeBoundingSphere();
+    const edges = new Set();
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const a = mesh.indices[i + j], b = mesh.indices[i + (j + 1) % 3];
+        edges.add(Math.min(a, b) * position.count + Math.max(a, b));
+      }
+    }
+    this.geometryCounts = { points: position.count, edges: edges.size, faces: mesh.indices.length / 3 };
+    this.addPlotMesh(geometry);
+    this.plotMesh.material = metric === 'solid' ? this.solidMaterial : this.heatmapMaterial;
+    if (metric === 'solid') {
+      geometry.computeVertexNormals();
+      return;
+    }
+    const values = new Float64Array(position.count);
+    if (metric === 'height') {
+      for (let i = 0; i < values.length; i++) values[i] = mesh.positions[3 * i + 1];
+    } else {
+      sampleSurfaceProperty(cache, metric);
+      for (let i = 0; i < values.length; i++) {
+        const [a, b, t] = mesh.sources.slice(3 * i, 3 * i + 3);
+        const u = cache.values[a], v = cache.values[b];
+        values[i] = Number.isFinite(u) && Number.isFinite(v) ? (1 - t) * u + t * v : Number.isFinite(u) ? u : v;
+      }
+    }
+    const color = new THREE.Float32BufferAttribute(new Float32Array(position.count * 3), 3);
+    this.shading.paint(values, color);
+    geometry.setAttribute('color', color);
   }
 
   plotParametricSurface(fn, uRange, vRange, columns, rows, metric) {
