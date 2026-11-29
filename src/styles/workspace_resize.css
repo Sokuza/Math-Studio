@@ -1,0 +1,43 @@
+#workspace.workspace-docked { position: relative; }
+
+.dock-junction {
+  position: absolute;
+  z-index: 40;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: var(--flat-control, #343434);
+  outline: 1px solid var(--flat-bg, #080808);
+  cursor: move;
+  touch-action: none;
+}
+
+.dock-junction::before,
+.dock-junction::after {
+  content: '';
+  position: absolute;
+  background: var(--win-text-secondary, #aaa);
+  pointer-events: none;
+}
+
+.dock-junction::before { left: 3px; right: 3px; top: 6px; height: 2px; }
+.dock-junction::after { top: 3px; bottom: 3px; left: 6px; width: 2px; }
+.dock-junction:is(:hover, :focus-visible, .dragging) { background: #637183; outline: 1px solid #b5d1f1; }
+.dock-resizer.snap-ready,
+.dock-junction.snap-ready { background: #bf8661; }
+
+.dock-resize-preview {
+  position: fixed;
+  z-index: 9999;
+  outline: 2px solid #e3ad86;
+  background: #e3ad8644;
+  pointer-events: none;
+}
+
+.dock-resizing-x,
+.dock-resizing-x * { cursor: col-resize !important; user-select: none; }
+.dock-resizing-y,
+.dock-resizing-y * { cursor: row-resize !important; user-select: none; }
+.dock-resizing-both,
+.dock-resizing-both * { cursor: move !important; user-select: none; }

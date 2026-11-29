@@ -1,5 +1,17 @@
 // Display text and dynamic message patterns, in [Simplified Chinese, English] order.
 export const messages = {
+  "面板设置": ["面板设置", "Panel settings"],
+  "拖动交点，同时调整两个方向": ["拖动交点，同时调整两个方向", "Drag the junction to resize both directions"],
+  "最大化面板": ["最大化面板", "Maximize panel"],
+  "恢复面板布局": ["恢复面板布局", "Restore panel layout"],
+  "当前标签左移": ["当前标签左移", "Move tab left"],
+  "当前标签右移": ["当前标签右移", "Move tab right"],
+  "拆分到右侧": ["拆分到右侧", "Split to the right"],
+  "拆分到下方": ["拆分到下方", "Split below"],
+  "回到内容起始位置": ["回到内容起始位置", "Scroll to start"],
+  "重置工作区布局": ["重置工作区布局", "Reset workspace layout"],
+  "标准密度": ["标准密度", "Standard density"],
+  "紧凑密度": ["紧凑密度", "Compact density"],
   "长按并拖动以停靠面板": ["长按并拖动以停靠面板", "Hold and drag to dock this panel"],
   "重置面板布局": ["重置面板布局", "Reset panel layout"],
   "长按名称拖动，中心合并，边缘拆分": ["长按名称拖动，中心合并，边缘拆分", "Hold and drag the title. Drop in the center to merge, at an edge to split."],

@@ -31,7 +31,7 @@ async function build() {
   console.log("✓ Copied index.html");
 
   // 3. Copy Styles
-  for (const stylesheet of ['win11_settings.css', 'math_nodes.css', 'flat_ui.css', 'workspace_dock.css']) {
+  for (const stylesheet of ['win11_settings.css', 'math_nodes.css', 'flat_ui.css', 'workspace_dock.css', 'workspace_resize.css', 'workspace_panel_settings.css']) {
     fs.copyFileSync(path.join('src', 'styles', stylesheet), path.join('web_dist', 'styles', stylesheet));
     console.log(`✓ Copied ${stylesheet}`);
   }

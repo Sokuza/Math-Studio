@@ -1,3 +1,5 @@
+import { WorkspaceResize } from './workspace_resize.js';
+
 const panelDefinitions = [
   ['function', '.function-panel', 'Function'],
   ['tools', '.program-panel', 'Program'],
@@ -83,6 +85,7 @@ export class WorkspaceDock {
     }));
     this.tree = defaultLayout();
     this.stackElements = new WeakMap();
+    this.resize = new WorkspaceResize(this);
     this.root.classList.add('workspace-docked');
     this.root.addEventListener('pointerdown', event => {
       this.suppressClick = false;
@@ -95,9 +98,10 @@ export class WorkspaceDock {
     });
     this.root.addEventListener('keydown', event => this.tabKey(event));
     this.onEscape = event => {
-      if (event.key === 'Escape' && this.cancelDrag) {
+      if (event.key === 'Escape' && (this.cancelDrag || this.resize.cancel)) {
         event.preventDefault();
-        this.cancelDrag();
+        this.cancelDrag?.();
+        this.resize.cancel?.();
       }
     };
     document.addEventListener('keydown', this.onEscape);
@@ -154,10 +158,26 @@ export class WorkspaceDock {
   }
 
   render() {
+    this.resize.beginRender();
     // Retain the existing panel nodes, their controls, and all event listeners.
     for (const { element } of this.panels.values()) element.remove();
     this.root.replaceChildren(this.createNode(this.focused ? stack(this.focused) : this.tree));
     this.root.firstElementChild.classList.add('dock-root');
+    if (this.focused) {
+      const parked = document.createElement('div');
+      parked.className = 'dock-parked-panels';
+      parked.hidden = true;
+      parked.inert = true;
+      parked.style.display = 'none';
+      for (const [id, { element }] of this.panels) {
+        if (id === this.focused) continue;
+        element.hidden = true;
+        parked.append(element);
+      }
+      this.root.append(parked);
+    }
+    this.resize.finishRender();
+    this.root.dispatchEvent(new Event('dockrender'));
     requestAnimationFrame(() => {
       for (const { element } of this.panels.values()) {
         if (!element.hidden && element.isConnected) {
@@ -186,55 +206,35 @@ export class WorkspaceDock {
     };
     update();
     element.append(this.createNode(node.children[0]), divider, this.createNode(node.children[1]));
-    divider.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      this.cancelDrag?.();
-      event.preventDefault();
-      event.stopPropagation();
-      const bounds = element.getBoundingClientRect();
-      const horizontal = node.axis === 'x';
-      const available = (horizontal ? bounds.width : bounds.height) -
-        (horizontal ? divider.offsetWidth : divider.offsetHeight);
-      if (available <= 2) return;
-      const start = horizontal ? event.clientX : event.clientY;
-      const initial = node.ratio * available;
-      const move = next => {
-        if (next.pointerId !== event.pointerId) return;
-        const position = horizontal ? next.clientX : next.clientY;
-        node.ratio = Math.max(1, Math.min(available - 1, initial + position - start)) / available;
-        update();
-      };
-      const finish = next => {
-        if (next.pointerId !== event.pointerId) return;
-        divider.classList.remove('resizing');
-        divider.removeEventListener('pointermove', move);
-        divider.removeEventListener('pointerup', finish);
-        divider.removeEventListener('pointercancel', finish);
-        divider.removeEventListener('lostpointercapture', finish);
-        if (divider.hasPointerCapture(event.pointerId)) divider.releasePointerCapture(event.pointerId);
-        this.onChange(this.serialize());
-      };
-      divider.classList.add('resizing');
-      divider.setPointerCapture(event.pointerId);
-      divider.addEventListener('pointermove', move);
-      divider.addEventListener('pointerup', finish);
-      divider.addEventListener('pointercancel', finish);
-      divider.addEventListener('lostpointercapture', finish);
-    });
-    divider.addEventListener('keydown', event => {
-      const negative = node.axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
-      const positive = node.axis === 'x' ? 'ArrowRight' : 'ArrowDown';
-      if (![negative, positive, 'Home', 'End'].includes(event.key)) return;
-      const available = (node.axis === 'x' ? element.clientWidth - divider.offsetWidth : element.clientHeight - divider.offsetHeight);
-      if (available <= 2) return;
-      event.preventDefault();
-      const proposed = event.key === 'Home' ? 1 : event.key === 'End' ? available - 1 :
-        node.ratio * available + (event.key === negative ? -10 : 10);
-      node.ratio = Math.max(1, Math.min(available - 1, proposed)) / available;
-      update();
-      this.onChange(this.serialize());
-    });
+    this.resize.register(node, element, divider, update);
     return element;
+  }
+
+  collapseSplit(node, side, point) {
+    const survivor = node.children[1 - side];
+    const removed = node.children[side];
+    const stacks = [];
+    const panels = [];
+    const collect = (subtree, output) => {
+      if (subtree.type === 'stack') output.push(subtree);
+      else subtree.children.forEach(child => collect(child, output));
+    };
+    collect(survivor, stacks);
+    collect(removed, panels);
+    const bounds = new Map();
+    for (const element of this.root.querySelectorAll('.dock-stack')) {
+      bounds.set(this.stackElements.get(element), element.getBoundingClientRect());
+    }
+    const distance = group => {
+      const rect = bounds.get(group);
+      if (!rect) return Infinity;
+      const dx = Math.max(rect.left - point.x, 0, point.x - rect.right);
+      const dy = Math.max(rect.top - point.y, 0, point.y - rect.bottom);
+      return dx * dx + dy * dy;
+    };
+    const target = stacks.reduce((nearest, group) => distance(group) < distance(nearest) ? group : nearest);
+    target.panels.push(...panels.flatMap(group => group.panels));
+    this.tree = replaceNode(this.tree, node, survivor);
   }
 
   createStack(group) {

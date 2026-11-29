@@ -30,10 +30,10 @@
   display: flex;
   flex: none;
   gap: 2px;
-  min-height: 26px;
+  min-height: 29px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 3px 0;
+  padding: 3px 4px;
   background: var(--flat-panel, #222222);
 }
 
@@ -42,7 +42,7 @@
   flex: none;
   padding: 3px 9px;
   border: 0;
-  border-radius: var(--flat-control-radius, 7px) var(--flat-control-radius, 7px) 0 0;
+  border-radius: var(--flat-control-radius, 7px);
   color: var(--win-text-secondary, #aaa);
   background: transparent;
   font: inherit;

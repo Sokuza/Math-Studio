@@ -13,6 +13,7 @@ import { PresetsManager } from './modules/presets_manager.js';
 import { CodeGenerator } from './modules/code_generator.js';
 import { PanelManager } from './modules/panel_manager.js';
 import { WorkspaceDock } from './modules/workspace_dock.js';
+import { WorkspacePanelSettings } from './modules/workspace_panel_settings.js';
 import { TimelineEditor } from './modules/timeline_editor.js';
 import { MathNodes } from './modules/math_nodes.js';
 import { compileSurfaceDomain } from './modules/surface_domain.js';
@@ -42,7 +43,7 @@ class App {
     });
 
     // Workspace layout state (persisted across sessions).
-    this.layoutDefaults = { version: 3, docking: null, cameraPanel: false };
+    this.layoutDefaults = { version: 3, docking: null, cameraPanel: false, panelSettings: null };
     this.layoutRevision = 0;
     this.layout = Object.assign({}, this.layoutDefaults);
 
@@ -207,22 +208,61 @@ class App {
   // --------------------------------------------------------------------------
   initWorkspaceNavigation() {
     const program = document.getElementById('settings-scroll-pane');
-    const navItems = [...document.querySelectorAll('.workspace-nav .nav-item')];
+    const tools = program.closest('.program-panel');
+    const page = document.getElementById('page-studio');
+    const nav = document.querySelector('.workspace-nav');
+    const navItems = [...nav.querySelectorAll('.nav-item')];
     const disclosures = navItems
       .filter(item => item.dataset.target !== 'studio')
       .map(item => [item, document.getElementById(`sec-${item.dataset.target}`)]);
     const studio = navItems.find(item => item.dataset.target === 'studio');
+    let currentTarget = null;
+    const toolsVisible = () => page.classList.contains('active') && tools.isConnected &&
+      !tools.hidden && program.clientHeight > 0;
     const syncNav = () => {
       for (const [item, section] of disclosures) {
-        item.classList.toggle('active', section.open);
+        const active = toolsVisible() && section.open && item.dataset.target === currentTarget;
+        item.classList.toggle('active', active);
         item.setAttribute('aria-expanded', String(section.open));
       }
-      studio.classList.toggle('active', !disclosures.some(([, section]) => section.open));
+      studio.classList.toggle('active', currentTarget === 'studio');
     };
+    const focusTarget = event => {
+      if (nav.contains(event.target)) return;
+      const section = toolsVisible() && program.contains(event.target)
+        ? event.target.closest('.program-section') : null;
+      currentTarget = section?.open ? section.id.slice(4)
+        : event.target.closest('.function-panel') ? 'studio' : null;
+      syncNav();
+    };
+
+    document.addEventListener('pointerdown', focusTarget);
+    document.addEventListener('focusin', focusTarget);
+    document.addEventListener('click', event => {
+      // Programmatic View and dock-tab clicks must clear a previous tool target too.
+      if (event.target.closest('[data-view-tab], .dock-tab')) {
+        currentTarget = null;
+        syncNav();
+      }
+    });
+    new MutationObserver(() => {
+      if (!toolsVisible() && currentTarget !== 'studio') currentTarget = null;
+      syncNav();
+    }).observe(tools, { attributes: true, attributeFilter: ['hidden'] });
+    new MutationObserver(() => {
+      if (!page.classList.contains('active')) currentTarget = null;
+      syncNav();
+    }).observe(page, { attributes: true, attributeFilter: ['class'] });
 
     for (const [item, section] of disclosures) {
       item.setAttribute('aria-controls', section.id);
+      section.addEventListener('click', event => {
+        if (event.target.closest('summary') === section.firstElementChild) {
+          currentTarget = section.open ? null : item.dataset.target;
+        }
+      });
       section.addEventListener('toggle', () => {
+        if (!section.open && currentTarget === item.dataset.target) currentTarget = null;
         syncNav();
         if (section.id === 'sec-export' && section.open) {
           this.updateCodeGenerator(document.querySelector('.code-tab-btn.active')?.dataset.lang);
@@ -230,20 +270,26 @@ class App {
       });
     }
     for (const item of navItems) {
-      item.addEventListener('click', () => {
-        this.revealPanel(item.dataset.target === 'studio' ? 'function' : 'tools');
-        if (!document.getElementById('page-studio').classList.contains('active')) this.showPage('studio');
+      item.addEventListener('click', event => {
+        const target = item.dataset.target;
+        const section = document.getElementById(`sec-${target}`);
+        const summary = section?.firstElementChild;
+        const panelBounds = program.getBoundingClientRect();
+        const summaryBounds = summary?.getBoundingClientRect();
+        const close = event.isTrusted && currentTarget === target && section?.open && toolsVisible() &&
+          summaryBounds.bottom > panelBounds.top && summaryBounds.top < panelBounds.bottom;
 
-        const section = document.getElementById(`sec-${item.dataset.target}`);
+        this.revealPanel(target === 'studio' ? 'function' : 'tools');
+        if (!page.classList.contains('active')) this.showPage('studio');
+        currentTarget = close ? null : target;
         if (section) {
-          section.open = true;
-          const summary = section.firstElementChild;
+          section.open = !close;
           summary.focus({ preventScroll: true });
           summary.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-          syncNav();
         } else {
           program.scrollTop = 0;
         }
+        syncNav();
       });
     }
     syncNav();
@@ -787,6 +833,7 @@ class App {
       case 'layout-reset':
         document.body.classList.remove('focus-3d');
         this.showPage('studio');
+        this.panelSettings.restore(null);
         this.dock.reset();
         break;
       case 'layout-split':
@@ -2681,6 +2728,13 @@ class App {
       },
       onActivate: () => this.refreshDockedPanels()
     });
+    this.panelSettings = new WorkspacePanelSettings(this.dock, {
+      onChange: () => {
+        this.layoutRevision++;
+        this.saveLayout();
+        this.refreshDockedPanels();
+      }
+    });
     this.restoreLayout().then(() => this.applyLayout());
     if (!this.isNative()) {
       window.addEventListener('pywebviewready', async () => {
@@ -2721,7 +2775,8 @@ class App {
     if (revision !== this.layoutRevision) return;
     this.layout = { ...this.layoutDefaults,
       cameraPanel: data?.cameraPanel === true,
-      docking: data?.version === 3 ? data.docking : null
+      docking: data?.version === 3 ? data.docking : null,
+      panelSettings: data?.version === 3 ? data.panelSettings : null
     };
   }
 
@@ -2729,6 +2784,7 @@ class App {
     const layout = {
       version: 3,
       docking: this.dock.serialize(),
+      panelSettings: this.panelSettings.serialize(),
       cameraPanel: document.getElementById('camera-panel').style.display !== 'none'
     };
     this.layout = layout;
@@ -2742,6 +2798,7 @@ class App {
   }
 
   applyLayout() {
+    this.panelSettings.restore(this.layout.panelSettings);
     this.dock.restore(this.layout.docking);
     const panel = document.getElementById('camera-panel');
     panel.style.display = this.layout.cameraPanel ? 'block' : 'none';

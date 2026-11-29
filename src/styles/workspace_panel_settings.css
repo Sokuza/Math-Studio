@@ -1,0 +1,124 @@
+.dock-stack {
+  position: relative;
+}
+
+.dock-stack > .dock-tabs {
+  padding-right: 29px;
+}
+
+.dock-header-actions {
+  position: absolute;
+  z-index: 3;
+  top: 2px;
+  right: 3px;
+  display: flex;
+  align-items: flex-start;
+  max-width: calc(100% - 6px);
+  padding-left: 3px;
+  border-radius: var(--flat-control-radius, 7px);
+  background: var(--flat-panel, #222222);
+}
+
+.panel-settings-button {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--flat-control-radius, 7px);
+  background: transparent;
+  color: var(--win-text-secondary, #aaa);
+  font: 14px var(--win-font, sans-serif);
+  cursor: pointer;
+}
+
+.panel-settings-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--flat-control, #343434);
+  color: var(--win-text-primary, #eee);
+}
+
+.panel-settings-menu {
+  position: fixed;
+  z-index: 6500;
+  display: grid;
+  gap: 2px;
+  width: 214px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100vh - 12px);
+  padding: 6px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 10px;
+  background: var(--flat-raised, #2b2b2b);
+  color: var(--win-text-primary, #eee);
+}
+
+.panel-settings-menu[hidden] {
+  display: none;
+}
+
+.panel-settings-item {
+  min-height: 27px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--flat-control-radius, 7px);
+  background: transparent;
+  color: inherit;
+  font: 11px var(--win-font, sans-serif);
+  text-align: left;
+  cursor: pointer;
+}
+
+.panel-settings-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.panel-settings-item:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--flat-hover, #414141);
+}
+
+.panel-settings-item[aria-checked="true"] {
+  background: var(--flat-control, #343434);
+}
+
+.panel-settings-item[aria-checked="true"]::after {
+  content: '✓';
+  float: right;
+  margin-left: 8px;
+}
+
+.panel-settings-button:focus-visible,
+.panel-settings-item:focus-visible {
+  outline: 2px solid var(--flat-focus, #b9d1ee);
+  outline-offset: -2px;
+}
+
+#workspace [data-panel-density="compact"] :is(.win11-btn, .win11-input, .win11-select) {
+  min-height: 21px;
+  padding-block: 2px;
+}
+
+#workspace [data-panel-density="compact"] :is(.function-controls, .attribute-groups, .content-pane) {
+  padding: 3px 5px 5px;
+}
+
+#workspace [data-panel-density="compact"] :is(.win11-card, .attribute-body, .param-item, .language-setting) {
+  gap: 4px;
+  padding: 5px;
+}
+
+#workspace [data-panel-density="compact"] :is(.win11-card, .win11-expander, .param-item, .program-section) {
+  margin-bottom: 4px;
+}
+
+#workspace [data-panel-density="compact"] :is(.program-section, details) > summary {
+  min-height: 22px;
+  padding-block: 2px;
+}
+
+#workspace [data-panel-density="compact"] :is(.editor-toolbar, .timeline-toolbar, .viewport-header, .timeline-header) {
+  padding-block: 2px;
+  gap: 4px;
+}
