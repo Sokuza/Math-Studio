@@ -12,6 +12,7 @@ import { KeyframeEngine } from './modules/keyframe_engine.js';
 import { PresetsManager } from './modules/presets_manager.js';
 import { CodeGenerator } from './modules/code_generator.js';
 import { PanelManager } from './modules/panel_manager.js';
+import { WorkspaceDock } from './modules/workspace_dock.js';
 import { TimelineEditor } from './modules/timeline_editor.js';
 import { MathNodes } from './modules/math_nodes.js';
 import { compileSurfaceDomain } from './modules/surface_domain.js';
@@ -41,7 +42,8 @@ class App {
     });
 
     // Workspace layout state (persisted across sessions).
-    this.layoutDefaults = { version: 2, leftWidth: null, attributeWidth: null, bottomHeight: null, layerWidthPercent: null, cameraPanel: false };
+    this.layoutDefaults = { version: 3, docking: null, cameraPanel: false };
+    this.layoutRevision = 0;
     this.layout = Object.assign({}, this.layoutDefaults);
 
     this.activeType = 'explicit'; // 'explicit' | 'parametric_curve' | 'parametric_surface' | 'vector_field'
@@ -229,7 +231,7 @@ class App {
     }
     for (const item of navItems) {
       item.addEventListener('click', () => {
-        document.body.classList.remove('focus-3d');
+        this.revealPanel(item.dataset.target === 'studio' ? 'function' : 'tools');
         if (!document.getElementById('page-studio').classList.contains('active')) this.showPage('studio');
 
         const section = document.getElementById(`sec-${item.dataset.target}`);
@@ -782,20 +784,27 @@ class App {
         break;
 
       // --- View Menu ---
-      case 'layout-split':
+      case 'layout-reset':
         document.body.classList.remove('focus-3d');
+        this.showPage('studio');
+        this.dock.reset();
+        break;
+      case 'layout-split':
+        this.revealPanel('viewport');
         this.showPage('studio');
         requestAnimationFrame(() => this.viewport.onWindowResize());
         this.toast('已恢复工作台布局', 'success');
         break;
-      case 'layout-fullscreen-3d':
+      case 'layout-fullscreen-3d': {
+        const isFocus = !document.body.classList.contains('focus-3d');
         this.showPage('studio');
         document.querySelector('[data-view-tab="view"]').click();
-        document.body.classList.toggle('focus-3d');
-        requestAnimationFrame(() => this.viewport.onWindowResize());
-        const isFocus = document.body.classList.contains('focus-3d');
+        document.body.classList.toggle('focus-3d', isFocus);
+        this.dock.focus(isFocus ? 'viewport' : null);
+        this.refreshDockedPanels();
         this.toast(isFocus ? '已开启纯净 3D 沉浸模式 (可从 View 菜单还原)' : '已恢复工作台面板', 'success');
         break;
+      }
       case 'layout-home':
         this.showPage('home');
         break;
@@ -885,6 +894,7 @@ class App {
 
   switchFunctionMode(mode) {
     this.showPage('studio');
+    this.revealPanel('function');
     const sel = document.getElementById('func-type-select');
     if (sel) {
       sel.value = mode;
@@ -2295,6 +2305,8 @@ class App {
     const closeBtn = document.getElementById('camera-panel-close-btn');
 
     toggleBtn.addEventListener('click', () => {
+      this.revealPanel('viewport');
+      document.querySelector('[data-view-tab="view"]').click();
       const hidden = panel.style.display === 'none';
       panel.style.display = hidden ? 'block' : 'none';
       if (hidden) this.syncCameraPanel();
@@ -2352,6 +2364,7 @@ class App {
     });
 
     viewTabs.forEach(button => button.addEventListener('click', () => {
+      this.revealPanel('viewport');
       activate(viewTabs, button);
       const workspace = button.dataset.viewTab;
       if (workspace !== 'algebra') this.mathNodes.closeMenu();
@@ -2364,6 +2377,7 @@ class App {
     }));
 
     timelineTabs.forEach(button => button.addEventListener('click', () => {
+      this.revealPanel('timeline');
       activate(timelineTabs, button);
       this.timelineEditor.setCurveMode(button.dataset.timelineTab === 'curve');
     }));
@@ -2384,7 +2398,7 @@ class App {
       layerButton.setAttribute('aria-expanded', String(expanded));
     });
     document.getElementById('view-quality-btn').addEventListener('click', () => {
-      if (document.body.classList.contains('focus-3d')) document.body.classList.remove('focus-3d');
+      this.revealPanel('attribute');
       geometry.open = true;
       document.getElementById('mesh-res-slider').focus();
     });
@@ -2659,7 +2673,14 @@ class App {
   // Workspace Layout (resizable panes + persistence)
   // --------------------------------------------------------------------------
   initLayoutManager() {
-    this.initSplitters();
+    this.dock = new WorkspaceDock(document.getElementById('workspace'), {
+      onChange: () => {
+        this.layoutRevision++;
+        this.saveLayout();
+        this.refreshDockedPanels();
+      },
+      onActivate: () => this.refreshDockedPanels()
+    });
     this.restoreLayout().then(() => this.applyLayout());
     if (!this.isNative()) {
       window.addEventListener('pywebviewready', async () => {
@@ -2669,91 +2690,63 @@ class App {
     }
   }
 
-  initSplitters() {
-    this.makeResizable('sidebar-splitter', 'sidebar', 'leftWidth', '--left-width', 'x', 1, 154, 360);
-    this.makeResizable('content-splitter', 'attribute-panel', 'attributeWidth', '--attribute-width', 'x', -1, 152, 320);
-    this.makeResizable('timeline-splitter', 'workspace-bottom', 'bottomHeight', '--bottom-height', 'y', -1, 140, 520);
-    const bottom = document.getElementById('workspace-bottom');
-    this.makeResizable('layer-timeline-splitter', 'layer-panel', 'layerWidthPercent', '--layer-width', 'x', 1, 0, 100, bottom);
+  revealPanel(id) {
+    document.body.classList.remove('focus-3d');
+    this.dock?.focus(null);
+    this.dock?.activate(id);
   }
 
-  makeResizable(splitterId, paneId, key, property, axis, direction, min, max, relativeTo) {
-    const splitter = document.getElementById(splitterId);
-    const pane = document.getElementById(paneId);
-    const workspace = document.getElementById('workspace');
-    splitter.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      splitter.classList.add('dragging');
-      splitter.setPointerCapture(event.pointerId);
-      const start = axis === 'x' ? event.clientX : event.clientY;
-      const startSize = axis === 'x' ? pane.offsetWidth : pane.offsetHeight;
-
-      const move = pointer => {
-        const coord = axis === 'x' ? pointer.clientX : pointer.clientY;
-        const pixels = startSize + direction * (coord - start);
-        const value = relativeTo ? 100 * pixels / relativeTo.clientWidth : pixels;
-        const size = Math.max(min, Math.min(max, value));
-        this.layout[key] = size;
-        (relativeTo || workspace).style.setProperty(property, `${size}${relativeTo ? '%' : 'px'}`);
-      };
-      const finish = () => {
-        splitter.classList.remove('dragging');
-        splitter.removeEventListener('pointermove', move);
-        splitter.removeEventListener('lostpointercapture', finish);
-        this.saveLayout(false);
-      };
-      splitter.addEventListener('pointermove', move);
-      splitter.addEventListener('lostpointercapture', finish);
+  refreshDockedPanels() {
+    if (this.dockResizeFrame) return;
+    this.dockResizeFrame = requestAnimationFrame(() => {
+      this.dockResizeFrame = 0;
+      this.mathNodes.closeMenu();
+      this.viewport.onWindowResize();
+      this.orthographicViews.refresh();
+      this.meshWorkspace.resize();
+      this.timelineEditor.refresh();
+      this.mathNodes.drawLinks();
     });
   }
 
   async restoreLayout() {
-    let data = null;
-    if (this.isNative()) {
-      data = await this.nativeCall('load_layout', []);
+    const revision = this.layoutRevision;
+    let data = this.isNative() ? await this.nativeCall('load_layout', []) : null;
+    if (!data || typeof data !== 'object' || !data.version) {
+      try {
+        data = JSON.parse(localStorage.getItem('mathstudio_layout_v3') ||
+          localStorage.getItem('mathstudio_layout_v2') || 'null');
+      } catch { data = null; }
     }
-    if (!data || typeof data !== 'object') {
-      try { data = JSON.parse(localStorage.getItem('mathstudio_layout_v2') || localStorage.getItem('mathstudio_layout_v1') || 'null'); } catch (e) { data = null; }
-    }
-    if (data?.version === 2) {
-      this.layout = { ...this.layoutDefaults, ...data };
-    } else if (data?.cameraPanel === true) {
-      this.layout.cameraPanel = true;
-    }
+    if (revision !== this.layoutRevision) return;
+    this.layout = { ...this.layoutDefaults,
+      cameraPanel: data?.cameraPanel === true,
+      docking: data?.version === 3 ? data.docking : null
+    };
   }
 
   async saveLayout(showToast = false) {
-    const layout = Object.assign({}, this.layout);
-    layout.cameraPanel = document.getElementById('camera-panel').style.display !== 'none';
+    const layout = {
+      version: 3,
+      docking: this.dock.serialize(),
+      cameraPanel: document.getElementById('camera-panel').style.display !== 'none'
+    };
+    this.layout = layout;
+    try { localStorage.setItem('mathstudio_layout_v3', JSON.stringify(layout)); } catch {}
     if (this.isNative()) {
-      await this.nativeCall('save_layout', [layout]);
+      this.layoutSaveQueue = (this.layoutSaveQueue || Promise.resolve()).then(() =>
+        this.nativeCall('save_layout', [layout]));
+      await this.layoutSaveQueue;
     }
-    try { localStorage.setItem('mathstudio_layout_v2', JSON.stringify(layout)); } catch (e) {}
     if (showToast) this.toast('工作区布局已保存', 'success');
   }
 
   applyLayout() {
-    const workspace = document.getElementById('workspace');
-    for (const [key, property] of [
-      ['leftWidth', '--left-width'],
-      ['attributeWidth', '--attribute-width'],
-      ['bottomHeight', '--bottom-height']
-    ]) {
-      if (Number.isFinite(this.layout[key]) && this.layout[key] > 0) {
-        workspace.style.setProperty(property, `${this.layout[key]}px`);
-      }
-    }
-    const bottom = document.getElementById('workspace-bottom');
-    const widthPercent = this.layout.layerWidthPercent;
-    if (Number.isFinite(widthPercent) && widthPercent >= 0 && widthPercent <= 100) {
-      bottom.style.setProperty('--layer-width', `${widthPercent}%`);
-    } else {
-      bottom.style.removeProperty('--layer-width');
-    }
+    this.dock.restore(this.layout.docking);
     const panel = document.getElementById('camera-panel');
     panel.style.display = this.layout.cameraPanel ? 'block' : 'none';
     if (this.layout.cameraPanel) this.syncCameraPanel();
+    this.refreshDockedPanels();
   }
 
   // --------------------------------------------------------------------------

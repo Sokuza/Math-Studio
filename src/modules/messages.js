@@ -1,5 +1,9 @@
 // Display text and dynamic message patterns, in [Simplified Chinese, English] order.
 export const messages = {
+  "长按并拖动以停靠面板": ["长按并拖动以停靠面板", "Hold and drag to dock this panel"],
+  "重置面板布局": ["重置面板布局", "Reset panel layout"],
+  "长按名称拖动，中心合并，边缘拆分": ["长按名称拖动，中心合并，边缘拆分", "Hold and drag the title. Drop in the center to merge, at an edge to split."],
+  "调整面板大小": ["调整面板大小", "Resize panels"],
   "定义域表达式": ["定义域表达式", "Domain expression"],
   "应用定义域": ["应用定义域", "Apply domain"],
   "在 X/Y 范围内采样。单个等式按 ≤ 处理，留空使用整个矩形。": ["在 X/Y 范围内采样。单个等式按 ≤ 处理，留空使用整个矩形。", "Samples within X/Y bounds. A single equality means ≤. Leave blank for the full rectangle."],

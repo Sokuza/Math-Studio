@@ -2193,9 +2193,6 @@ body, html {
 #workspace .timeline-toolbar-right,
 #workspace .playback-controls { gap: 4px; }
 
-body.focus-3d #workspace { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-body.focus-3d #workspace > :not(.viewport-pane) { display: none; }
-body.focus-3d #workspace .viewport-pane { grid-area: 1 / 1; }
 
 @media (max-width: 1120px) {
   .app-top-menubar .menu-label,
